@@ -18,6 +18,8 @@ let currentTool = "freehand";
 let pointerStart = null;
 let port = null;
 let writer = null;
+let previewTextOrigin = null;
+let previewTextStrokes = [];
 const BUBBLE_FONT = {
   "A": ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
   "B": ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],
@@ -65,6 +67,20 @@ function setStatus(message) {
   statusEl.textContent = message;
 }
 
+function undoLastStroke() {
+  if (strokes.length === 0) {
+    setStatus("There is nothing to undo.");
+    return;
+  }
+
+  strokes.pop();
+  currentStroke = null;
+  previewTextOrigin = null;
+  previewTextStrokes = [];
+  drawPaper();
+  setStatus("Removed the last stroke.");
+}
+
 function drawPaper() {
   context.clearRect(0, 0, canvas.width, canvas.height);
   context.lineCap = "round";
@@ -84,6 +100,27 @@ function drawPaper() {
     }
     context.stroke();
   }
+
+  if (currentTool === "text" && previewTextStrokes.length > 0) {
+    context.save();
+    context.strokeStyle = "rgba(11, 110, 79, 0.65)";
+    context.setLineDash([10, 8]);
+
+    for (const stroke of previewTextStrokes) {
+      if (stroke.length < 2) {
+        continue;
+      }
+
+      context.beginPath();
+      context.moveTo(stroke[0].x, stroke[0].y);
+      for (let i = 1; i < stroke.length; i += 1) {
+        context.lineTo(stroke[i].x, stroke[i].y);
+      }
+      context.stroke();
+    }
+
+    context.restore();
+  }
 }
 
 function setActiveTool(tool) {
@@ -96,6 +133,12 @@ function setActiveTool(tool) {
     setStatus("Delete Stroke is active. Click near a stroke to remove it.");
   } else if (tool === "text") {
     setStatus("Bubble Text is active. Click on the page to place your text.");
+  }
+
+  if (tool !== "text") {
+    previewTextOrigin = null;
+    previewTextStrokes = [];
+    drawPaper();
   }
 }
 
@@ -366,6 +409,22 @@ function createBubbleTextStrokes(text, origin, bubbleSize) {
   return strokesForText;
 }
 
+function updateTextPreview(point) {
+  const text = textInput.value.trim();
+  const bubbleSize = Math.max(8, Number.parseFloat(textSizeInput.value) || 18);
+
+  previewTextOrigin = point;
+
+  if (!text) {
+    previewTextStrokes = [];
+    drawPaper();
+    return;
+  }
+
+  previewTextStrokes = createBubbleTextStrokes(text, point, bubbleSize);
+  drawPaper();
+}
+
 function resampleStroke(stroke, spacingPx) {
   if (stroke.length < 2) {
     return stroke.slice();
@@ -467,18 +526,20 @@ canvas.addEventListener("pointerdown", (event) => {
   }
 
   if (currentTool === "text") {
-    const text = textInput.value.trim();
-    const bubbleSize = Math.max(8, Number.parseFloat(textSizeInput.value) || 18);
-
-    if (!text) {
+    if (!previewTextOrigin || previewTextStrokes.length === 0) {
       setStatus("Enter some text first, then click where you want to place it.");
       return;
     }
 
-    const textStrokes = createBubbleTextStrokes(text, point, bubbleSize);
-    strokes.push(...textStrokes);
+    strokes.push(...previewTextStrokes.map((stroke) => stroke.map((previewPoint) => ({
+      x: previewPoint.x,
+      y: previewPoint.y,
+    }))));
+    const placedText = textInput.value.trim().toUpperCase();
+    previewTextOrigin = null;
+    previewTextStrokes = [];
     drawPaper();
-    setStatus(`Placed bubble text: ${text.toUpperCase()}`);
+    setStatus(`Placed bubble text: ${placedText}`);
     return;
   }
 
@@ -496,11 +557,16 @@ canvas.addEventListener("pointerdown", (event) => {
 });
 
 canvas.addEventListener("pointermove", (event) => {
-  if (!currentStroke) {
+  const point = canvasPoint(event);
+
+  if (currentTool === "text") {
+    updateTextPreview(point);
     return;
   }
 
-  const point = canvasPoint(event);
+  if (!currentStroke) {
+    return;
+  }
 
   if (currentTool === "freehand") {
     currentStroke.push(point);
@@ -530,21 +596,15 @@ connectButton.addEventListener("click", async () => {
 });
 
 undoButton.addEventListener("click", () => {
-  if (strokes.length === 0) {
-    setStatus("There is nothing to undo.");
-    return;
-  }
-
-  strokes.pop();
-  currentStroke = null;
-  drawPaper();
-  setStatus("Removed the last stroke.");
+  undoLastStroke();
 });
 
 clearButton.addEventListener("click", () => {
   strokes.length = 0;
   currentStroke = null;
   pointerStart = null;
+  previewTextOrigin = null;
+  previewTextStrokes = [];
   drawPaper();
   setStatus("Canvas cleared.");
 });
@@ -561,6 +621,25 @@ toolButtons.forEach((button) => {
   button.addEventListener("click", () => {
     setActiveTool(button.dataset.tool);
   });
+});
+
+textInput.addEventListener("input", () => {
+  if (currentTool === "text" && previewTextOrigin) {
+    updateTextPreview(previewTextOrigin);
+  }
+});
+
+textSizeInput.addEventListener("input", () => {
+  if (currentTool === "text" && previewTextOrigin) {
+    updateTextPreview(previewTextOrigin);
+  }
+});
+
+document.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+    event.preventDefault();
+    undoLastStroke();
+  }
 });
 
 drawPaper();
