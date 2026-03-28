@@ -26,7 +26,20 @@ void handleCommand(char* command) {
   }
 
   if (strcmp(command, "END") == 0) {
+    penUp();
     sendStatus("END_OK");
+    return;
+  }
+
+  if (strcmp(command, "PENUP") == 0) {
+    penUp();
+    sendStatus("PEN_UP_OK");
+    return;
+  }
+
+  if (strcmp(command, "PENDOWN") == 0) {
+    penDown();
+    sendStatus("PEN_DOWN_OK");
     return;
   }
 
@@ -60,6 +73,7 @@ void handleCommand(char* command) {
 
 void initializeDrawer() {
   serialLength = 0;
+  penUp();
   sendStatus("DRAWER_READY");
 }
 

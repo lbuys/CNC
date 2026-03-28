@@ -5,6 +5,7 @@ const connectButton = document.getElementById("connectButton");
 const undoButton = document.getElementById("undoButton");
 const clearButton = document.getElementById("clearButton");
 const sendButton = document.getElementById("sendButton");
+const zoomResetButton = document.getElementById("zoomResetButton");
 const paperWidthInput = document.getElementById("paperWidthInput");
 const paperHeightInput = document.getElementById("paperHeightInput");
 const pointSpacingInput = document.getElementById("pointSpacingInput");
@@ -20,6 +21,7 @@ let port = null;
 let writer = null;
 let previewTextOrigin = null;
 let previewTextStrokes = [];
+let zoomScale = 1;
 const BUBBLE_FONT = {
   "A": ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
   "B": ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],
@@ -67,6 +69,22 @@ function setStatus(message) {
   statusEl.textContent = message;
 }
 
+function applyZoom() {
+  canvas.style.transform = `scale(${zoomScale})`;
+}
+
+function adjustZoom(deltaY) {
+  const zoomStep = deltaY < 0 ? 1.1 : 0.9;
+  zoomScale = Math.min(4, Math.max(0.35, zoomScale * zoomStep));
+  applyZoom();
+  setStatus(`Zoom: ${Math.round(zoomScale * 100)}%`);
+}
+
+function clearTextPreview() {
+  previewTextOrigin = null;
+  previewTextStrokes = [];
+}
+
 function undoLastStroke() {
   if (strokes.length === 0) {
     setStatus("There is nothing to undo.");
@@ -75,8 +93,7 @@ function undoLastStroke() {
 
   strokes.pop();
   currentStroke = null;
-  previewTextOrigin = null;
-  previewTextStrokes = [];
+  clearTextPreview();
   drawPaper();
   setStatus("Removed the last stroke.");
 }
@@ -103,7 +120,7 @@ function drawPaper() {
 
   if (currentTool === "text" && previewTextStrokes.length > 0) {
     context.save();
-    context.strokeStyle = "rgba(11, 110, 79, 0.65)";
+    context.strokeStyle = "rgba(196, 201, 209, 0.95)";
     context.setLineDash([10, 8]);
 
     for (const stroke of previewTextStrokes) {
@@ -132,12 +149,11 @@ function setActiveTool(tool) {
   if (tool === "delete") {
     setStatus("Delete Stroke is active. Click near a stroke to remove it.");
   } else if (tool === "text") {
-    setStatus("Bubble Text is active. Click on the page to place your text.");
+    setStatus("Bubble Text is active. Move to preview, click to place, or press Esc to exit text mode.");
   }
 
   if (tool !== "text") {
-    previewTextOrigin = null;
-    previewTextStrokes = [];
+    clearTextPreview();
     drawPaper();
   }
 }
@@ -416,7 +432,7 @@ function updateTextPreview(point) {
   previewTextOrigin = point;
 
   if (!text) {
-    previewTextStrokes = [];
+    clearTextPreview();
     drawPaper();
     return;
   }
@@ -496,14 +512,29 @@ async function sendDrawing() {
   setStatus("Sending drawing...");
 
   await sendLine("BEGIN");
+  await sendLine("PENUP");
 
   for (const stroke of strokes) {
     const sampledStroke = resampleStroke(stroke, spacingPx);
-    for (const point of sampledStroke) {
+    if (sampledStroke.length === 0) {
+      continue;
+    }
+
+    const firstPoint = canvasToMachinePoint(sampledStroke[0]);
+    await sendLine(`MOVE ${firstPoint.x.toFixed(2)} ${firstPoint.y.toFixed(2)}`);
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    await sendLine("PENDOWN");
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    for (let index = 1; index < sampledStroke.length; index += 1) {
+      const point = sampledStroke[index];
       const machinePoint = canvasToMachinePoint(point);
       await sendLine(`MOVE ${machinePoint.x.toFixed(2)} ${machinePoint.y.toFixed(2)}`);
       await new Promise((resolve) => setTimeout(resolve, 80));
     }
+
+    await sendLine("PENUP");
+    await new Promise((resolve) => setTimeout(resolve, 150));
   }
 
   await sendLine("END");
@@ -536,8 +567,7 @@ canvas.addEventListener("pointerdown", (event) => {
       y: previewPoint.y,
     }))));
     const placedText = textInput.value.trim().toUpperCase();
-    previewTextOrigin = null;
-    previewTextStrokes = [];
+    clearTextPreview();
     drawPaper();
     setStatus(`Placed bubble text: ${placedText}`);
     return;
@@ -586,6 +616,10 @@ function stopStroke() {
 
 canvas.addEventListener("pointerup", stopStroke);
 canvas.addEventListener("pointerleave", stopStroke);
+canvas.addEventListener("wheel", (event) => {
+  event.preventDefault();
+  adjustZoom(event.deltaY);
+}, { passive: false });
 
 connectButton.addEventListener("click", async () => {
   try {
@@ -603,10 +637,15 @@ clearButton.addEventListener("click", () => {
   strokes.length = 0;
   currentStroke = null;
   pointerStart = null;
-  previewTextOrigin = null;
-  previewTextStrokes = [];
+  clearTextPreview();
   drawPaper();
   setStatus("Canvas cleared.");
+});
+
+zoomResetButton.addEventListener("click", () => {
+  zoomScale = 1;
+  applyZoom();
+  setStatus("Zoom reset to 100%.");
 });
 
 sendButton.addEventListener("click", async () => {
@@ -639,7 +678,15 @@ document.addEventListener("keydown", (event) => {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
     event.preventDefault();
     undoLastStroke();
+    return;
+  }
+
+  if (event.key === "Escape" && currentTool === "text") {
+    event.preventDefault();
+    setActiveTool("freehand");
+    setStatus("Exited Bubble Text mode.");
   }
 });
 
 drawPaper();
+applyZoom();
