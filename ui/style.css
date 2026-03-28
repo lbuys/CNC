@@ -71,6 +71,28 @@ button:hover {
   background: #095c42;
 }
 
+.tool-grid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 16px;
+}
+
+.tool-button {
+  background: #f4efe2;
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.tool-button:hover {
+  background: #ece4d1;
+}
+
+.tool-button.is-active {
+  background: var(--ink);
+  color: #fff;
+}
+
 label {
   display: grid;
   gap: 6px;
@@ -89,6 +111,12 @@ input {
   border-radius: 12px;
   min-height: 52px;
   padding: 12px;
+}
+
+.hint {
+  font-size: 0.92rem;
+  line-height: 1.45;
+  margin: 0;
 }
 
 .paper-wrap {

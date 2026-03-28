@@ -2,14 +2,18 @@ const canvas = document.getElementById("paperCanvas");
 const context = canvas.getContext("2d");
 const statusEl = document.getElementById("status");
 const connectButton = document.getElementById("connectButton");
+const undoButton = document.getElementById("undoButton");
 const clearButton = document.getElementById("clearButton");
 const sendButton = document.getElementById("sendButton");
 const paperWidthInput = document.getElementById("paperWidthInput");
 const paperHeightInput = document.getElementById("paperHeightInput");
 const pointSpacingInput = document.getElementById("pointSpacingInput");
+const toolButtons = [...document.querySelectorAll(".tool-button")];
 
 const strokes = [];
 let currentStroke = null;
+let currentTool = "freehand";
+let pointerStart = null;
 let port = null;
 let writer = null;
 
@@ -38,6 +42,17 @@ function drawPaper() {
   }
 }
 
+function setActiveTool(tool) {
+  currentTool = tool;
+  toolButtons.forEach((button) => {
+    button.classList.toggle("is-active", button.dataset.tool === tool);
+  });
+
+  if (tool === "delete") {
+    setStatus("Delete Stroke is active. Click near a stroke to remove it.");
+  }
+}
+
 function canvasPoint(event) {
   const rect = canvas.getBoundingClientRect();
   const scaleX = canvas.width / rect.width;
@@ -53,6 +68,98 @@ function distance(a, b) {
   const dx = a.x - b.x;
   const dy = a.y - b.y;
   return Math.sqrt((dx * dx) + (dy * dy));
+}
+
+function buildLineStroke(start, end) {
+  return [start, end];
+}
+
+function buildRectangleStroke(start, end) {
+  return [
+    { x: start.x, y: start.y },
+    { x: end.x, y: start.y },
+    { x: end.x, y: end.y },
+    { x: start.x, y: end.y },
+    { x: start.x, y: start.y },
+  ];
+}
+
+function buildEllipseStroke(start, end) {
+  const centerX = (start.x + end.x) / 2;
+  const centerY = (start.y + end.y) / 2;
+  const radiusX = Math.abs(end.x - start.x) / 2;
+  const radiusY = Math.abs(end.y - start.y) / 2;
+  const points = [];
+  const segmentCount = 48;
+
+  for (let i = 0; i <= segmentCount; i += 1) {
+    const angle = (i / segmentCount) * Math.PI * 2;
+    points.push({
+      x: centerX + Math.cos(angle) * radiusX,
+      y: centerY + Math.sin(angle) * radiusY,
+    });
+  }
+
+  return points;
+}
+
+function buildStroke(tool, start, end) {
+  if (tool === "line") {
+    return buildLineStroke(start, end);
+  }
+
+  if (tool === "rectangle") {
+    return buildRectangleStroke(start, end);
+  }
+
+  if (tool === "ellipse") {
+    return buildEllipseStroke(start, end);
+  }
+
+  return [start, end];
+}
+
+function distanceToSegment(point, start, end) {
+  const segmentDx = end.x - start.x;
+  const segmentDy = end.y - start.y;
+  const lengthSquared = (segmentDx * segmentDx) + (segmentDy * segmentDy);
+
+  if (lengthSquared === 0) {
+    return distance(point, start);
+  }
+
+  let projection =
+    ((point.x - start.x) * segmentDx + (point.y - start.y) * segmentDy) / lengthSquared;
+  projection = Math.max(0, Math.min(1, projection));
+
+  const closestPoint = {
+    x: start.x + projection * segmentDx,
+    y: start.y + projection * segmentDy,
+  };
+
+  return distance(point, closestPoint);
+}
+
+function findNearestStrokeIndex(point) {
+  let bestIndex = -1;
+  let bestDistance = Number.POSITIVE_INFINITY;
+
+  for (let i = 0; i < strokes.length; i += 1) {
+    const stroke = strokes[i];
+    for (let j = 1; j < stroke.length; j += 1) {
+      const segmentDistance = distanceToSegment(point, stroke[j - 1], stroke[j]);
+      if (segmentDistance < bestDistance) {
+        bestDistance = segmentDistance;
+        bestIndex = i;
+      }
+    }
+  }
+
+  if (bestDistance > 20) {
+    return -1;
+  }
+
+  return bestIndex;
 }
 
 function resampleStroke(stroke, spacingPx) {
@@ -141,8 +248,30 @@ async function sendDrawing() {
 }
 
 canvas.addEventListener("pointerdown", (event) => {
-  currentStroke = [canvasPoint(event)];
-  strokes.push(currentStroke);
+  const point = canvasPoint(event);
+
+  if (currentTool === "delete") {
+    const strokeIndex = findNearestStrokeIndex(point);
+    if (strokeIndex >= 0) {
+      strokes.splice(strokeIndex, 1);
+      drawPaper();
+      setStatus("Deleted the nearest stroke.");
+    } else {
+      setStatus("No stroke was close enough to delete.");
+    }
+    return;
+  }
+
+  pointerStart = point;
+
+  if (currentTool === "freehand") {
+    currentStroke = [point];
+    strokes.push(currentStroke);
+  } else {
+    currentStroke = buildStroke(currentTool, point, point);
+    strokes.push(currentStroke);
+  }
+
   drawPaper();
 });
 
@@ -151,11 +280,21 @@ canvas.addEventListener("pointermove", (event) => {
     return;
   }
 
-  currentStroke.push(canvasPoint(event));
+  const point = canvasPoint(event);
+
+  if (currentTool === "freehand") {
+    currentStroke.push(point);
+  } else {
+    const strokeIndex = strokes.indexOf(currentStroke);
+    currentStroke = buildStroke(currentTool, pointerStart, point);
+    strokes[strokeIndex] = currentStroke;
+  }
+
   drawPaper();
 });
 
 function stopStroke() {
+  pointerStart = null;
   currentStroke = null;
 }
 
@@ -170,9 +309,22 @@ connectButton.addEventListener("click", async () => {
   }
 });
 
+undoButton.addEventListener("click", () => {
+  if (strokes.length === 0) {
+    setStatus("There is nothing to undo.");
+    return;
+  }
+
+  strokes.pop();
+  currentStroke = null;
+  drawPaper();
+  setStatus("Removed the last stroke.");
+});
+
 clearButton.addEventListener("click", () => {
   strokes.length = 0;
   currentStroke = null;
+  pointerStart = null;
   drawPaper();
   setStatus("Canvas cleared.");
 });
@@ -183,6 +335,12 @@ sendButton.addEventListener("click", async () => {
   } catch (error) {
     setStatus(`Send failed: ${error.message}`);
   }
+});
+
+toolButtons.forEach((button) => {
+  button.addEventListener("click", () => {
+    setActiveTool(button.dataset.tool);
+  });
 });
 
 drawPaper();

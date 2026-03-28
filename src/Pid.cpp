@@ -1,6 +1,4 @@
-#include "Position_tracking.h"
 #include "Pid.h"
-#include "config.h"
 
 void resetPid(PidController& pid) {
   pid.integral = 0.0f;
