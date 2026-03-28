@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CNC Drawer</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="layout">
+    <section class="panel">
+      <h1>CNC Drawer</h1>
+      <p class="subhead">Sketch on letter-size paper, then send the path to your two-servo machine.</p>
+
+      <div class="controls">
+        <button id="connectButton">Connect Arduino</button>
+        <button id="clearButton">Clear</button>
+        <button id="sendButton">Confirm And Draw</button>
+      </div>
+
+      <div class="controls">
+        <label>
+          Paper Width (mm)
+          <input id="paperWidthInput" type="number" min="50" value="215.9" step="0.1">
+        </label>
+        <label>
+          Paper Height (mm)
+          <input id="paperHeightInput" type="number" min="50" value="279.4" step="0.1">
+        </label>
+        <label>
+          Point Spacing (px)
+          <input id="pointSpacingInput" type="number" min="2" value="8" step="1">
+        </label>
+      </div>
+
+      <p id="status" class="status">Open this page in Chrome or Edge, click Connect Arduino, then draw.</p>
+    </section>
+
+    <section class="paper-wrap">
+      <canvas id="paperCanvas" width="816" height="1056" aria-label="Drawing canvas"></canvas>
+    </section>
+  </main>
+
+  <script type="module" src="/draw.js"></script>
+</body>
+</html>

@@ -1,0 +1,122 @@
+:root {
+  --bg: #f1efe8;
+  --panel: #fffaf0;
+  --ink: #1f2a33;
+  --accent: #0b6e4f;
+  --accent-soft: #d8efe6;
+  --line: #d6cfbe;
+  --paper: #ffffff;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  background:
+      radial-gradient(circle at top left, rgba(11, 110, 79, 0.08), transparent 30%),
+      linear-gradient(180deg, #f5f1e7 0%, #ebe5d8 100%);
+  color: var(--ink);
+}
+
+.layout {
+  display: grid;
+  gap: 24px;
+  grid-template-columns: minmax(280px, 360px) minmax(320px, 1fr);
+  min-height: 100vh;
+  padding: 24px;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 24px;
+  box-shadow: 0 20px 40px rgba(31, 42, 51, 0.08);
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: 2rem;
+}
+
+.subhead {
+  margin: 0 0 20px;
+  line-height: 1.5;
+}
+
+.controls {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  background: var(--accent);
+  border: none;
+  border-radius: 999px;
+  color: white;
+  cursor: pointer;
+  padding: 12px 16px;
+}
+
+button:hover {
+  background: #095c42;
+}
+
+label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.95rem;
+}
+
+input {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.status {
+  background: var(--accent-soft);
+  border-radius: 12px;
+  min-height: 52px;
+  padding: 12px;
+}
+
+.paper-wrap {
+  align-items: center;
+  display: flex;
+  justify-content: center;
+  overflow: auto;
+}
+
+#paperCanvas {
+  background:
+      linear-gradient(transparent 31px, rgba(11, 110, 79, 0.08) 32px),
+      linear-gradient(90deg, transparent 31px, rgba(11, 110, 79, 0.08) 32px),
+      var(--paper);
+  background-size: 32px 32px, 32px 32px, auto;
+  border: 1px solid #c6c0b0;
+  box-shadow: 0 24px 60px rgba(31, 42, 51, 0.18);
+  cursor: crosshair;
+  max-height: calc(100vh - 48px);
+  max-width: 100%;
+}
+
+@media (max-width: 900px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+
+  #paperCanvas {
+    height: auto;
+  }
+}
