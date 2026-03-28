@@ -1,0 +1,4 @@
+powershell -ExecutionPolicy Bypass -File .\tools\Start-DrawerUI.ps1
+ 
+
+Put this in a new terminal

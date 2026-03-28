@@ -24,7 +24,19 @@
         <button class="tool-button" data-tool="line">Line</button>
         <button class="tool-button" data-tool="rectangle">Rectangle</button>
         <button class="tool-button" data-tool="ellipse">Ellipse</button>
+        <button class="tool-button" data-tool="text">Bubble Text</button>
         <button class="tool-button" data-tool="delete">Delete Stroke</button>
+      </div>
+
+      <div class="controls">
+        <label>
+          Text To Add
+          <input id="textInput" type="text" maxlength="32" value="HELLO">
+        </label>
+        <label>
+          Bubble Size (px)
+          <input id="textSizeInput" type="number" min="8" value="18" step="1">
+        </label>
       </div>
 
       <div class="controls">
@@ -43,7 +55,7 @@
       </div>
 
       <p id="status" class="status">Open this page in Chrome or Edge, click Connect Arduino, then draw.</p>
-      <p class="hint">Freehand supports curves. Shape tools create line, rectangle, and ellipse paths. Delete Stroke removes the nearest drawn stroke.</p>
+      <p class="hint">Freehand supports curves. Bubble Text places machine-drawable rounded letters where you click. Delete Stroke removes the nearest drawn stroke.</p>
     </section>
 
     <section class="paper-wrap">

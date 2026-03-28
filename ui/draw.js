@@ -8,6 +8,8 @@ const sendButton = document.getElementById("sendButton");
 const paperWidthInput = document.getElementById("paperWidthInput");
 const paperHeightInput = document.getElementById("paperHeightInput");
 const pointSpacingInput = document.getElementById("pointSpacingInput");
+const textInput = document.getElementById("textInput");
+const textSizeInput = document.getElementById("textSizeInput");
 const toolButtons = [...document.querySelectorAll(".tool-button")];
 
 const strokes = [];
@@ -16,6 +18,48 @@ let currentTool = "freehand";
 let pointerStart = null;
 let port = null;
 let writer = null;
+const BUBBLE_FONT = {
+  "A": ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
+  "B": ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],
+  "C": ["01111", "10000", "10000", "10000", "10000", "10000", "01111"],
+  "D": ["11110", "10001", "10001", "10001", "10001", "10001", "11110"],
+  "E": ["11111", "10000", "10000", "11110", "10000", "10000", "11111"],
+  "F": ["11111", "10000", "10000", "11110", "10000", "10000", "10000"],
+  "G": ["01111", "10000", "10000", "10111", "10001", "10001", "01110"],
+  "H": ["10001", "10001", "10001", "11111", "10001", "10001", "10001"],
+  "I": ["11111", "00100", "00100", "00100", "00100", "00100", "11111"],
+  "J": ["00111", "00010", "00010", "00010", "10010", "10010", "01100"],
+  "K": ["10001", "10010", "10100", "11000", "10100", "10010", "10001"],
+  "L": ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
+  "M": ["10001", "11011", "10101", "10101", "10001", "10001", "10001"],
+  "N": ["10001", "11001", "10101", "10011", "10001", "10001", "10001"],
+  "O": ["01110", "10001", "10001", "10001", "10001", "10001", "01110"],
+  "P": ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
+  "Q": ["01110", "10001", "10001", "10001", "10101", "10010", "01101"],
+  "R": ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
+  "S": ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
+  "T": ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
+  "U": ["10001", "10001", "10001", "10001", "10001", "10001", "01110"],
+  "V": ["10001", "10001", "10001", "10001", "10001", "01010", "00100"],
+  "W": ["10001", "10001", "10001", "10101", "10101", "10101", "01010"],
+  "X": ["10001", "10001", "01010", "00100", "01010", "10001", "10001"],
+  "Y": ["10001", "10001", "01010", "00100", "00100", "00100", "00100"],
+  "Z": ["11111", "00001", "00010", "00100", "01000", "10000", "11111"],
+  "0": ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
+  "1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
+  "2": ["01110", "10001", "00001", "00010", "00100", "01000", "11111"],
+  "3": ["11110", "00001", "00001", "01110", "00001", "00001", "11110"],
+  "4": ["00010", "00110", "01010", "10010", "11111", "00010", "00010"],
+  "5": ["11111", "10000", "10000", "11110", "00001", "00001", "11110"],
+  "6": ["01110", "10000", "10000", "11110", "10001", "10001", "01110"],
+  "7": ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
+  "8": ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
+  "9": ["01110", "10001", "10001", "01111", "00001", "00001", "01110"],
+  "!": ["00100", "00100", "00100", "00100", "00100", "00000", "00100"],
+  "?": ["01110", "10001", "00001", "00010", "00100", "00000", "00100"],
+  ".": ["00000", "00000", "00000", "00000", "00000", "00110", "00110"],
+  " ": ["00000", "00000", "00000", "00000", "00000", "00000", "00000"],
+};
 
 function setStatus(message) {
   statusEl.textContent = message;
@@ -50,6 +94,8 @@ function setActiveTool(tool) {
 
   if (tool === "delete") {
     setStatus("Delete Stroke is active. Click near a stroke to remove it.");
+  } else if (tool === "text") {
+    setStatus("Bubble Text is active. Click on the page to place your text.");
   }
 }
 
@@ -162,6 +208,164 @@ function findNearestStrokeIndex(point) {
   return bestIndex;
 }
 
+function pointKey(point) {
+  return `${point.x.toFixed(2)},${point.y.toFixed(2)}`;
+}
+
+function pointsEqual(a, b) {
+  return pointKey(a) === pointKey(b);
+}
+
+function chaikinSmooth(points, iterations) {
+  let result = points.slice();
+
+  for (let iteration = 0; iteration < iterations; iteration += 1) {
+    if (result.length < 3) {
+      break;
+    }
+
+    const smoothed = [];
+    for (let i = 0; i < result.length - 1; i += 1) {
+      const current = result[i];
+      const next = result[i + 1];
+      smoothed.push({
+        x: current.x * 0.75 + next.x * 0.25,
+        y: current.y * 0.75 + next.y * 0.25,
+      });
+      smoothed.push({
+        x: current.x * 0.25 + next.x * 0.75,
+        y: current.y * 0.25 + next.y * 0.75,
+      });
+    }
+
+    smoothed.push(smoothed[0]);
+    result = smoothed;
+  }
+
+  return result;
+}
+
+function traceBitmapLoops(pattern, origin, cellSize) {
+  const rows = pattern.length;
+  const columns = pattern[0].length;
+  const edges = [];
+
+  function isFilled(row, column) {
+    if (row < 0 || row >= rows || column < 0 || column >= columns) {
+      return false;
+    }
+
+    return pattern[row][column] === "1";
+  }
+
+  function addEdge(start, end) {
+    edges.push({ start, end });
+  }
+
+  for (let row = 0; row < rows; row += 1) {
+    for (let column = 0; column < columns; column += 1) {
+      if (!isFilled(row, column)) {
+        continue;
+      }
+
+      const x = origin.x + column * cellSize;
+      const y = origin.y + row * cellSize;
+      const topLeft = { x, y };
+      const topRight = { x: x + cellSize, y };
+      const bottomRight = { x: x + cellSize, y: y + cellSize };
+      const bottomLeft = { x, y: y + cellSize };
+
+      if (!isFilled(row - 1, column)) {
+        addEdge(topLeft, topRight);
+      }
+
+      if (!isFilled(row, column + 1)) {
+        addEdge(topRight, bottomRight);
+      }
+
+      if (!isFilled(row + 1, column)) {
+        addEdge(bottomRight, bottomLeft);
+      }
+
+      if (!isFilled(row, column - 1)) {
+        addEdge(bottomLeft, topLeft);
+      }
+    }
+  }
+
+  const adjacency = new Map();
+  edges.forEach((edge, index) => {
+    const key = pointKey(edge.start);
+    const list = adjacency.get(key) || [];
+    list.push(index);
+    adjacency.set(key, list);
+  });
+
+  const visited = new Array(edges.length).fill(false);
+  const loops = [];
+
+  for (let edgeIndex = 0; edgeIndex < edges.length; edgeIndex += 1) {
+    if (visited[edgeIndex]) {
+      continue;
+    }
+
+    const loop = [];
+    let currentEdgeIndex = edgeIndex;
+
+    while (!visited[currentEdgeIndex]) {
+      const edge = edges[currentEdgeIndex];
+      visited[currentEdgeIndex] = true;
+      loop.push(edge.start);
+
+      const nextEdges = adjacency.get(pointKey(edge.end)) || [];
+      let nextEdgeIndex = -1;
+      for (const candidateIndex of nextEdges) {
+        if (!visited[candidateIndex]) {
+          nextEdgeIndex = candidateIndex;
+          break;
+        }
+      }
+
+      if (nextEdgeIndex === -1) {
+        loop.push(edge.end);
+        break;
+      }
+
+      currentEdgeIndex = nextEdgeIndex;
+    }
+
+    if (loop.length > 2) {
+      if (!pointsEqual(loop[0], loop[loop.length - 1])) {
+        loop.push(loop[0]);
+      }
+      loops.push(loop);
+    }
+  }
+
+  return loops;
+}
+
+function createBubbleTextStrokes(text, origin, bubbleSize) {
+  const uppercaseText = text.toUpperCase();
+  const letterSpacing = bubbleSize * 0.8;
+  const strokesForText = [];
+  let cursorX = origin.x;
+
+  for (const character of uppercaseText) {
+    const pattern = BUBBLE_FONT[character] || BUBBLE_FONT["?"];
+    const rows = pattern.length;
+    const columns = pattern[0].length;
+    const loops = traceBitmapLoops(pattern, { x: cursorX, y: origin.y }, bubbleSize);
+    loops.forEach((loop) => {
+      strokesForText.push(chaikinSmooth(loop, 2));
+    });
+
+    cursorX += columns * bubbleSize + letterSpacing;
+  }
+
+  return strokesForText;
+}
+
 function resampleStroke(stroke, spacingPx) {
   if (stroke.length < 2) {
     return stroke.slice();
@@ -259,6 +463,22 @@ canvas.addEventListener("pointerdown", (event) => {
     } else {
       setStatus("No stroke was close enough to delete.");
     }
+    return;
+  }
+
+  if (currentTool === "text") {
+    const text = textInput.value.trim();
+    const bubbleSize = Math.max(8, Number.parseFloat(textSizeInput.value) || 18);
+
+    if (!text) {
+      setStatus("Enter some text first, then click where you want to place it.");
+      return;
+    }
+
+    const textStrokes = createBubbleTextStrokes(text, point, bubbleSize);
+    strokes.push(...textStrokes);
+    drawPaper();
+    setStatus(`Placed bubble text: ${text.toUpperCase()}`);
     return;
   }
 
