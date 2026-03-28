@@ -98,6 +98,18 @@ function undoLastStroke() {
   setStatus("Removed the last stroke.");
 }
 
+function getGroupedPaths(item) {
+  if (item.length === 0) {
+    return [];
+  }
+
+  if (Array.isArray(item[0])) {
+    return item;
+  }
+
+  return [item];
+}
+
 function drawPaper() {
   context.clearRect(0, 0, canvas.width, canvas.height);
   context.lineCap = "round";
@@ -105,17 +117,20 @@ function drawPaper() {
   context.lineWidth = 3;
   context.strokeStyle = "#1f2a33";
 
-  for (const stroke of strokes) {
-    if (stroke.length < 2) {
-      continue;
-    }
+  for (const item of strokes) {
+    const paths = getGroupedPaths(item);
+    for (const stroke of paths) {
+      if (stroke.length < 2) {
+        continue;
+      }
 
-    context.beginPath();
-    context.moveTo(stroke[0].x, stroke[0].y);
-    for (let i = 1; i < stroke.length; i += 1) {
-      context.lineTo(stroke[i].x, stroke[i].y);
+      context.beginPath();
+      context.moveTo(stroke[0].x, stroke[0].y);
+      for (let i = 1; i < stroke.length; i += 1) {
+        context.lineTo(stroke[i].x, stroke[i].y);
+      }
+      context.stroke();
     }
-    context.stroke();
   }
 
   if (currentTool === "text" && previewTextStrokes.length > 0) {
@@ -250,12 +265,14 @@ function findNearestStrokeIndex(point) {
   let bestDistance = Number.POSITIVE_INFINITY;
 
   for (let i = 0; i < strokes.length; i += 1) {
-    const stroke = strokes[i];
-    for (let j = 1; j < stroke.length; j += 1) {
-      const segmentDistance = distanceToSegment(point, stroke[j - 1], stroke[j]);
-      if (segmentDistance < bestDistance) {
-        bestDistance = segmentDistance;
-        bestIndex = i;
+    const paths = getGroupedPaths(strokes[i]);
+    for (const stroke of paths) {
+      for (let j = 1; j < stroke.length; j += 1) {
+        const segmentDistance = distanceToSegment(point, stroke[j - 1], stroke[j]);
+        if (segmentDistance < bestDistance) {
+          bestDistance = segmentDistance;
+          bestIndex = i;
+        }
       }
     }
   }
@@ -514,27 +531,30 @@ async function sendDrawing() {
   await sendLine("BEGIN");
   await sendLine("PENUP");
 
-  for (const stroke of strokes) {
-    const sampledStroke = resampleStroke(stroke, spacingPx);
-    if (sampledStroke.length === 0) {
-      continue;
+  for (const item of strokes) {
+    const paths = getGroupedPaths(item);
+    for (const stroke of paths) {
+      const sampledStroke = resampleStroke(stroke, spacingPx);
+      if (sampledStroke.length === 0) {
+        continue;
+      }
+
+      const firstPoint = canvasToMachinePoint(sampledStroke[0]);
+      await sendLine(`MOVE ${firstPoint.x.toFixed(2)} ${firstPoint.y.toFixed(2)}`);
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      await sendLine("PENDOWN");
+      await new Promise((resolve) => setTimeout(resolve, 150));
+
+      for (let index = 1; index < sampledStroke.length; index += 1) {
+        const point = sampledStroke[index];
+        const machinePoint = canvasToMachinePoint(point);
+        await sendLine(`MOVE ${machinePoint.x.toFixed(2)} ${machinePoint.y.toFixed(2)}`);
+        await new Promise((resolve) => setTimeout(resolve, 80));
+      }
+
+      await sendLine("PENUP");
+      await new Promise((resolve) => setTimeout(resolve, 150));
     }
-
-    const firstPoint = canvasToMachinePoint(sampledStroke[0]);
-    await sendLine(`MOVE ${firstPoint.x.toFixed(2)} ${firstPoint.y.toFixed(2)}`);
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    await sendLine("PENDOWN");
-    await new Promise((resolve) => setTimeout(resolve, 150));
-
-    for (let index = 1; index < sampledStroke.length; index += 1) {
-      const point = sampledStroke[index];
-      const machinePoint = canvasToMachinePoint(point);
-      await sendLine(`MOVE ${machinePoint.x.toFixed(2)} ${machinePoint.y.toFixed(2)}`);
-      await new Promise((resolve) => setTimeout(resolve, 80));
-    }
-
-    await sendLine("PENUP");
-    await new Promise((resolve) => setTimeout(resolve, 150));
   }
 
   await sendLine("END");
@@ -562,7 +582,7 @@ canvas.addEventListener("pointerdown", (event) => {
       return;
     }
 
-    strokes.push(...previewTextStrokes.map((stroke) => stroke.map((previewPoint) => ({
+    strokes.push(previewTextStrokes.map((stroke) => stroke.map((previewPoint) => ({
       x: previewPoint.x,
       y: previewPoint.y,
     }))));
