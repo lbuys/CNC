@@ -11,6 +11,11 @@ const paperHeightInput = document.getElementById("paperHeightInput");
 const pointSpacingInput = document.getElementById("pointSpacingInput");
 const textInput = document.getElementById("textInput");
 const textSizeInput = document.getElementById("textSizeInput");
+const imageInput = document.getElementById("imageInput");
+const imageOpacityInput = document.getElementById("imageOpacityInput");
+const outlineThresholdInput = document.getElementById("outlineThresholdInput");
+const clearImageButton = document.getElementById("clearImageButton");
+const outlineImageButton = document.getElementById("outlineImageButton");
 const toolButtons = [...document.querySelectorAll(".tool-button")];
 
 const strokes = [];
@@ -22,6 +27,8 @@ let writer = null;
 let previewTextOrigin = null;
 let previewTextStrokes = [];
 let zoomScale = 1;
+let referenceImage = null;
+let referenceImageBounds = null;
 const BUBBLE_FONT = {
   "A": ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
   "B": ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],
@@ -112,6 +119,20 @@ function getGroupedPaths(item) {
 
 function drawPaper() {
   context.clearRect(0, 0, canvas.width, canvas.height);
+
+  if (referenceImage && referenceImageBounds) {
+    context.save();
+    context.globalAlpha = (Number.parseFloat(imageOpacityInput.value) || 35) / 100;
+    context.drawImage(
+      referenceImage,
+      referenceImageBounds.x,
+      referenceImageBounds.y,
+      referenceImageBounds.width,
+      referenceImageBounds.height
+    );
+    context.restore();
+  }
+
   context.lineCap = "round";
   context.lineJoin = "round";
   context.lineWidth = 3;
@@ -493,6 +514,88 @@ function canvasToMachinePoint(point) {
   };
 }
 
+function fitImageToCanvas(imageWidth, imageHeight) {
+  const widthScale = canvas.width / imageWidth;
+  const heightScale = canvas.height / imageHeight;
+  const scale = Math.min(widthScale, heightScale);
+  const drawWidth = imageWidth * scale;
+  const drawHeight = imageHeight * scale;
+
+  return {
+    x: (canvas.width - drawWidth) / 2,
+    y: (canvas.height - drawHeight) / 2,
+    width: drawWidth,
+    height: drawHeight,
+  };
+}
+
+function buildOutlinePathsFromImage() {
+  if (!referenceImage || !referenceImageBounds) {
+    setStatus("Upload an image first.");
+    return;
+  }
+
+  const offscreen = document.createElement("canvas");
+  const sampleWidth = 120;
+  const sampleHeight = Math.max(
+    20,
+    Math.round((referenceImageBounds.height / referenceImageBounds.width) * sampleWidth)
+  );
+  offscreen.width = sampleWidth;
+  offscreen.height = sampleHeight;
+
+  const offscreenContext = offscreen.getContext("2d", { willReadFrequently: true });
+  offscreenContext.drawImage(referenceImage, 0, 0, sampleWidth, sampleHeight);
+  const { data } = offscreenContext.getImageData(0, 0, sampleWidth, sampleHeight);
+  const threshold = Number.parseFloat(outlineThresholdInput.value) || 22;
+  const paths = [];
+
+  function intensityAt(x, y) {
+    const index = (y * sampleWidth + x) * 4;
+    return (data[index] * 0.299) + (data[index + 1] * 0.587) + (data[index + 2] * 0.114);
+  }
+
+  for (let y = 1; y < sampleHeight - 1; y += 1) {
+    let currentPath = [];
+
+    for (let x = 1; x < sampleWidth - 1; x += 1) {
+      const gx =
+        intensityAt(x + 1, y - 1) + 2 * intensityAt(x + 1, y) + intensityAt(x + 1, y + 1) -
+        intensityAt(x - 1, y - 1) - 2 * intensityAt(x - 1, y) - intensityAt(x - 1, y + 1);
+      const gy =
+        intensityAt(x - 1, y + 1) + 2 * intensityAt(x, y + 1) + intensityAt(x + 1, y + 1) -
+        intensityAt(x - 1, y - 1) - 2 * intensityAt(x, y - 1) - intensityAt(x + 1, y - 1);
+      const magnitude = Math.sqrt((gx * gx) + (gy * gy)) / 8;
+
+      if (magnitude >= threshold) {
+        currentPath.push({
+          x: referenceImageBounds.x + (x / sampleWidth) * referenceImageBounds.width,
+          y: referenceImageBounds.y + (y / sampleHeight) * referenceImageBounds.height,
+        });
+      } else if (currentPath.length > 3) {
+        paths.push(resampleStroke(currentPath, 6));
+        currentPath = [];
+      } else {
+        currentPath = [];
+      }
+    }
+
+    if (currentPath.length > 3) {
+      paths.push(resampleStroke(currentPath, 6));
+    }
+  }
+
+  const filteredPaths = paths.filter((path) => path.length > 3);
+  if (filteredPaths.length === 0) {
+    setStatus("No strong outline was found. Try lowering the threshold.");
+    return;
+  }
+
+  strokes.push(filteredPaths);
+  drawPaper();
+  setStatus(`Created ${filteredPaths.length} outline paths from the image.`);
+}
+
 async function sendLine(line) {
   if (!writer) {
     throw new Error("Not connected to serial.");
@@ -692,6 +795,40 @@ textSizeInput.addEventListener("input", () => {
   if (currentTool === "text" && previewTextOrigin) {
     updateTextPreview(previewTextOrigin);
   }
+});
+
+imageInput.addEventListener("change", (event) => {
+  const [file] = event.target.files || [];
+  if (!file) {
+    return;
+  }
+
+  const image = new Image();
+  image.onload = () => {
+    referenceImage = image;
+    referenceImageBounds = fitImageToCanvas(image.width, image.height);
+    drawPaper();
+    setStatus(`Loaded image: ${file.name}. You can trace it or create an outline.`);
+  };
+  image.src = URL.createObjectURL(file);
+});
+
+imageOpacityInput.addEventListener("input", () => {
+  if (referenceImage) {
+    drawPaper();
+  }
+});
+
+clearImageButton.addEventListener("click", () => {
+  referenceImage = null;
+  referenceImageBounds = null;
+  imageInput.value = "";
+  drawPaper();
+  setStatus("Reference image cleared.");
+});
+
+outlineImageButton.addEventListener("click", () => {
+  buildOutlinePathsFromImage();
 });
 
 document.addEventListener("keydown", (event) => {

@@ -48,6 +48,19 @@ try {
     }
 }
 finally {
-    $listener.Stop()
-    $listener.Close()
+    if ($null -ne $listener) {
+        try {
+            if ($listener.IsListening) {
+                $listener.Stop()
+            }
+        }
+        catch [System.ObjectDisposedException] {
+        }
+
+        try {
+            $listener.Close()
+        }
+        catch [System.ObjectDisposedException] {
+        }
+    }
 }
