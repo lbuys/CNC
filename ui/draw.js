@@ -12,10 +12,13 @@ const pointSpacingInput = document.getElementById("pointSpacingInput");
 const textInput = document.getElementById("textInput");
 const textSizeInput = document.getElementById("textSizeInput");
 const imageInput = document.getElementById("imageInput");
+const imageScaleInput = document.getElementById("imageScaleInput");
 const imageOpacityInput = document.getElementById("imageOpacityInput");
 const outlineThresholdInput = document.getElementById("outlineThresholdInput");
 const clearImageButton = document.getElementById("clearImageButton");
 const outlineImageButton = document.getElementById("outlineImageButton");
+const calibrationModal = document.getElementById("calibrationModal");
+const calibrationDoneButton = document.getElementById("calibrationDoneButton");
 const toolButtons = [...document.querySelectorAll(".tool-button")];
 
 const strokes = [];
@@ -29,6 +32,10 @@ let previewTextStrokes = [];
 let zoomScale = 1;
 let referenceImage = null;
 let referenceImageBounds = null;
+let baseReferenceImageBounds = null;
+let calibrationConfirmed = false;
+let pendingSendAfterCalibration = false;
+const WORK_AREA_MM = 100;
 const BUBBLE_FONT = {
   "A": ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
   "B": ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],
@@ -133,6 +140,20 @@ function drawPaper() {
     context.restore();
   }
 
+  const workArea = getWorkAreaBounds();
+  context.save();
+  context.fillStyle = "rgba(16, 35, 63, 0.05)";
+  context.fillRect(workArea.width, 0, canvas.width - workArea.width, canvas.height);
+  context.fillRect(0, workArea.height, workArea.width, canvas.height - workArea.height);
+  context.strokeStyle = "rgba(24, 58, 107, 0.95)";
+  context.lineWidth = 4;
+  context.setLineDash([14, 10]);
+  context.strokeRect(workArea.x, workArea.y, workArea.width, workArea.height);
+  context.fillStyle = "rgba(16, 35, 63, 0.82)";
+  context.font = "bold 20px Georgia";
+  context.fillText("10 cm x 10 cm work area", workArea.x + 14, workArea.y + 28);
+  context.restore();
+
   context.lineCap = "round";
   context.lineJoin = "round";
   context.lineWidth = 3;
@@ -198,11 +219,12 @@ function canvasPoint(event) {
   const rect = canvas.getBoundingClientRect();
   const scaleX = canvas.width / rect.width;
   const scaleY = canvas.height / rect.height;
-
-  return {
+  const point = {
     x: (event.clientX - rect.left) * scaleX,
     y: (event.clientY - rect.top) * scaleY,
   };
+
+  return clampPointToWorkArea(point);
 }
 
 function distance(a, b) {
@@ -345,7 +367,6 @@ function chaikinSmooth(points, iterations) {
 function traceBitmapLoops(pattern, origin, cellSize) {
   const rows = pattern.length;
   const columns = pattern[0].length;
-  const edges = [];
 
   function isFilled(row, column) {
     if (row < 0 || row >= rows || column < 0 || column >= columns) {
@@ -354,6 +375,137 @@ function traceBitmapLoops(pattern, origin, cellSize) {
 
     return pattern[row][column] === "1";
   }
+
+  return traceFilledGrid(rows, columns, isFilled, origin, cellSize, cellSize);
+}
+
+function createBubbleTextStrokes(text, origin, bubbleSize) {
+  const uppercaseText = text.toUpperCase();
+  const letterSpacing = bubbleSize * 0.8;
+  const strokesForText = [];
+  let cursorX = origin.x;
+
+  for (const character of uppercaseText) {
+    const pattern = BUBBLE_FONT[character] || BUBBLE_FONT["?"];
+    const rows = pattern.length;
+    const columns = pattern[0].length;
+    const loops = traceBitmapLoops(pattern, { x: cursorX, y: origin.y }, bubbleSize);
+    loops.forEach((loop) => {
+      strokesForText.push(chaikinSmooth(loop, 2));
+    });
+
+    cursorX += columns * bubbleSize + letterSpacing;
+  }
+
+  return strokesForText;
+}
+
+function updateTextPreview(point) {
+  const text = textInput.value.trim();
+  const bubbleSize = Math.max(8, Number.parseFloat(textSizeInput.value) || 18);
+
+  previewTextOrigin = point;
+
+  if (!text) {
+    clearTextPreview();
+    drawPaper();
+    return;
+  }
+
+  previewTextStrokes = createBubbleTextStrokes(text, point, bubbleSize);
+  drawPaper();
+}
+
+function resampleStroke(stroke, spacingPx) {
+  if (stroke.length < 2) {
+    return stroke.slice();
+  }
+
+  const result = [stroke[0]];
+  let lastPoint = stroke[0];
+
+  for (let i = 1; i < stroke.length; i += 1) {
+    const point = stroke[i];
+    if (distance(lastPoint, point) >= spacingPx) {
+      result.push(point);
+      lastPoint = point;
+    }
+  }
+
+  const lastStrokePoint = stroke[stroke.length - 1];
+  const lastResultPoint = result[result.length - 1];
+  if (lastResultPoint.x !== lastStrokePoint.x || lastResultPoint.y !== lastStrokePoint.y) {
+    result.push(lastStrokePoint);
+  }
+
+  return result;
+}
+
+function canvasToMachinePoint(point) {
+  const paperWidthMm = Number.parseFloat(paperWidthInput.value);
+  const paperHeightMm = Number.parseFloat(paperHeightInput.value);
+  const clampedPoint = clampPointToWorkArea(point);
+
+  return {
+    x: (clampedPoint.x / canvas.width) * paperWidthMm,
+    y: (clampedPoint.y / canvas.height) * paperHeightMm,
+  };
+}
+
+function getWorkAreaBounds() {
+  const paperWidthMm = Number.parseFloat(paperWidthInput.value) || 215.9;
+  const paperHeightMm = Number.parseFloat(paperHeightInput.value) || 279.4;
+
+  return {
+    x: 0,
+    y: 0,
+    width: (WORK_AREA_MM / paperWidthMm) * canvas.width,
+    height: (WORK_AREA_MM / paperHeightMm) * canvas.height,
+  };
+}
+
+function clampPointToWorkArea(point) {
+  const workArea = getWorkAreaBounds();
+  return {
+    x: Math.min(workArea.x + workArea.width, Math.max(workArea.x, point.x)),
+    y: Math.min(workArea.y + workArea.height, Math.max(workArea.y, point.y)),
+  };
+}
+
+function fitImageToCanvas(imageWidth, imageHeight) {
+  const widthScale = canvas.width / imageWidth;
+  const heightScale = canvas.height / imageHeight;
+  const scale = Math.min(widthScale, heightScale);
+  const drawWidth = imageWidth * scale;
+  const drawHeight = imageHeight * scale;
+
+  return {
+    x: (canvas.width - drawWidth) / 2,
+    y: (canvas.height - drawHeight) / 2,
+    width: drawWidth,
+    height: drawHeight,
+  };
+}
+
+function updateReferenceImageBounds() {
+  if (!referenceImage || !baseReferenceImageBounds) {
+    return;
+  }
+
+  const imageScale = (Number.parseFloat(imageScaleInput.value) || 100) / 100;
+  const scaledWidth = baseReferenceImageBounds.width * imageScale;
+  const scaledHeight = baseReferenceImageBounds.height * imageScale;
+
+  referenceImageBounds = {
+    x: (canvas.width - scaledWidth) / 2,
+    y: (canvas.height - scaledHeight) / 2,
+    width: scaledWidth,
+    height: scaledHeight,
+  };
+}
+
+function traceFilledGrid(rows, columns, isFilled, origin, cellWidth, cellHeight) {
+  const edges = [];
 
   function addEdge(start, end) {
     edges.push({ start, end });
@@ -365,12 +517,12 @@ function traceBitmapLoops(pattern, origin, cellSize) {
         continue;
       }
 
-      const x = origin.x + column * cellSize;
-      const y = origin.y + row * cellSize;
+      const x = origin.x + column * cellWidth;
+      const y = origin.y + row * cellHeight;
       const topLeft = { x, y };
-      const topRight = { x: x + cellSize, y };
-      const bottomRight = { x: x + cellSize, y: y + cellSize };
-      const bottomLeft = { x, y: y + cellSize };
+      const topRight = { x: x + cellWidth, y };
+      const bottomRight = { x: x + cellWidth, y: y + cellHeight };
+      const bottomLeft = { x, y: y + cellHeight };
 
       if (!isFilled(row - 1, column)) {
         addEdge(topLeft, topRight);
@@ -442,93 +594,6 @@ function traceBitmapLoops(pattern, origin, cellSize) {
   return loops;
 }
 
-function createBubbleTextStrokes(text, origin, bubbleSize) {
-  const uppercaseText = text.toUpperCase();
-  const letterSpacing = bubbleSize * 0.8;
-  const strokesForText = [];
-  let cursorX = origin.x;
-
-  for (const character of uppercaseText) {
-    const pattern = BUBBLE_FONT[character] || BUBBLE_FONT["?"];
-    const rows = pattern.length;
-    const columns = pattern[0].length;
-    const loops = traceBitmapLoops(pattern, { x: cursorX, y: origin.y }, bubbleSize);
-    loops.forEach((loop) => {
-      strokesForText.push(chaikinSmooth(loop, 2));
-    });
-
-    cursorX += columns * bubbleSize + letterSpacing;
-  }
-
-  return strokesForText;
-}
-
-function updateTextPreview(point) {
-  const text = textInput.value.trim();
-  const bubbleSize = Math.max(8, Number.parseFloat(textSizeInput.value) || 18);
-
-  previewTextOrigin = point;
-
-  if (!text) {
-    clearTextPreview();
-    drawPaper();
-    return;
-  }
-
-  previewTextStrokes = createBubbleTextStrokes(text, point, bubbleSize);
-  drawPaper();
-}
-
-function resampleStroke(stroke, spacingPx) {
-  if (stroke.length < 2) {
-    return stroke.slice();
-  }
-
-  const result = [stroke[0]];
-  let lastPoint = stroke[0];
-
-  for (let i = 1; i < stroke.length; i += 1) {
-    const point = stroke[i];
-    if (distance(lastPoint, point) >= spacingPx) {
-      result.push(point);
-      lastPoint = point;
-    }
-  }
-
-  const lastStrokePoint = stroke[stroke.length - 1];
-  const lastResultPoint = result[result.length - 1];
-  if (lastResultPoint.x !== lastStrokePoint.x || lastResultPoint.y !== lastStrokePoint.y) {
-    result.push(lastStrokePoint);
-  }
-
-  return result;
-}
-
-function canvasToMachinePoint(point) {
-  const paperWidthMm = Number.parseFloat(paperWidthInput.value);
-  const paperHeightMm = Number.parseFloat(paperHeightInput.value);
-
-  return {
-    x: (point.x / canvas.width) * paperWidthMm,
-    y: (point.y / canvas.height) * paperHeightMm,
-  };
-}
-
-function fitImageToCanvas(imageWidth, imageHeight) {
-  const widthScale = canvas.width / imageWidth;
-  const heightScale = canvas.height / imageHeight;
-  const scale = Math.min(widthScale, heightScale);
-  const drawWidth = imageWidth * scale;
-  const drawHeight = imageHeight * scale;
-
-  return {
-    x: (canvas.width - drawWidth) / 2,
-    y: (canvas.height - drawHeight) / 2,
-    width: drawWidth,
-    height: drawHeight,
-  };
-}
-
 function buildOutlinePathsFromImage() {
   if (!referenceImage || !referenceImageBounds) {
     setStatus("Upload an image first.");
@@ -536,7 +601,7 @@ function buildOutlinePathsFromImage() {
   }
 
   const offscreen = document.createElement("canvas");
-  const sampleWidth = 120;
+  const sampleWidth = 140;
   const sampleHeight = Math.max(
     20,
     Math.round((referenceImageBounds.height / referenceImageBounds.width) * sampleWidth)
@@ -547,47 +612,41 @@ function buildOutlinePathsFromImage() {
   const offscreenContext = offscreen.getContext("2d", { willReadFrequently: true });
   offscreenContext.drawImage(referenceImage, 0, 0, sampleWidth, sampleHeight);
   const { data } = offscreenContext.getImageData(0, 0, sampleWidth, sampleHeight);
-  const threshold = Number.parseFloat(outlineThresholdInput.value) || 22;
-  const paths = [];
+  const threshold = Number.parseFloat(outlineThresholdInput.value) || 150;
+  const darkMap = [];
 
   function intensityAt(x, y) {
     const index = (y * sampleWidth + x) * 4;
     return (data[index] * 0.299) + (data[index + 1] * 0.587) + (data[index + 2] * 0.114);
   }
 
-  for (let y = 1; y < sampleHeight - 1; y += 1) {
-    let currentPath = [];
-
-    for (let x = 1; x < sampleWidth - 1; x += 1) {
-      const gx =
-        intensityAt(x + 1, y - 1) + 2 * intensityAt(x + 1, y) + intensityAt(x + 1, y + 1) -
-        intensityAt(x - 1, y - 1) - 2 * intensityAt(x - 1, y) - intensityAt(x - 1, y + 1);
-      const gy =
-        intensityAt(x - 1, y + 1) + 2 * intensityAt(x, y + 1) + intensityAt(x + 1, y + 1) -
-        intensityAt(x - 1, y - 1) - 2 * intensityAt(x, y - 1) - intensityAt(x + 1, y - 1);
-      const magnitude = Math.sqrt((gx * gx) + (gy * gy)) / 8;
-
-      if (magnitude >= threshold) {
-        currentPath.push({
-          x: referenceImageBounds.x + (x / sampleWidth) * referenceImageBounds.width,
-          y: referenceImageBounds.y + (y / sampleHeight) * referenceImageBounds.height,
-        });
-      } else if (currentPath.length > 3) {
-        paths.push(resampleStroke(currentPath, 6));
-        currentPath = [];
-      } else {
-        currentPath = [];
-      }
+  for (let y = 0; y < sampleHeight; y += 1) {
+    const row = [];
+    for (let x = 0; x < sampleWidth; x += 1) {
+      row.push(intensityAt(x, y) < threshold);
     }
-
-    if (currentPath.length > 3) {
-      paths.push(resampleStroke(currentPath, 6));
-    }
+    darkMap.push(row);
   }
 
-  const filteredPaths = paths.filter((path) => path.length > 3);
+  const filteredPaths = traceFilledGrid(
+    sampleHeight,
+    sampleWidth,
+    (row, column) => {
+      if (row < 0 || row >= sampleHeight || column < 0 || column >= sampleWidth) {
+        return false;
+      }
+      return darkMap[row][column];
+    },
+    { x: referenceImageBounds.x, y: referenceImageBounds.y },
+    referenceImageBounds.width / sampleWidth,
+    referenceImageBounds.height / sampleHeight
+  )
+    .map((loop) => chaikinSmooth(loop, 3))
+    .map((loop) => resampleStroke(loop, 5))
+    .filter((path) => path.length > 12);
+
   if (filteredPaths.length === 0) {
-    setStatus("No strong outline was found. Try lowering the threshold.");
+    setStatus("No usable outline was found. Try lowering the darkness threshold.");
     return;
   }
 
@@ -603,6 +662,14 @@ async function sendLine(line) {
 
   const encoded = new TextEncoder().encode(`${line}\n`);
   await writer.write(encoded);
+}
+
+async function markControllerHome() {
+  if (!writer) {
+    return;
+  }
+
+  await sendLine("HOMEZERO");
 }
 
 async function connectSerial() {
@@ -662,6 +729,16 @@ async function sendDrawing() {
 
   await sendLine("END");
   setStatus("Drawing sent. The machine should now be tracing the path.");
+}
+
+function openCalibrationModal() {
+  calibrationModal.classList.remove("is-hidden");
+  calibrationModal.setAttribute("aria-hidden", "false");
+}
+
+function closeCalibrationModal() {
+  calibrationModal.classList.add("is-hidden");
+  calibrationModal.setAttribute("aria-hidden", "true");
 }
 
 canvas.addEventListener("pointerdown", (event) => {
@@ -772,6 +849,32 @@ zoomResetButton.addEventListener("click", () => {
 });
 
 sendButton.addEventListener("click", async () => {
+  if (!calibrationConfirmed) {
+    pendingSendAfterCalibration = true;
+    openCalibrationModal();
+    setStatus("Calibration check required before the first drawing.");
+    return;
+  }
+
+  try {
+    await sendDrawing();
+  } catch (error) {
+    setStatus(`Send failed: ${error.message}`);
+  }
+});
+
+calibrationDoneButton.addEventListener("click", async () => {
+  calibrationConfirmed = true;
+  closeCalibrationModal();
+  await markControllerHome();
+  setStatus("Calibration confirmed. The upper-left corner is set as (0,0).");
+
+  if (!pendingSendAfterCalibration) {
+    return;
+  }
+
+  pendingSendAfterCalibration = false;
+
   try {
     await sendDrawing();
   } catch (error) {
@@ -806,11 +909,19 @@ imageInput.addEventListener("change", (event) => {
   const image = new Image();
   image.onload = () => {
     referenceImage = image;
-    referenceImageBounds = fitImageToCanvas(image.width, image.height);
+    baseReferenceImageBounds = fitImageToCanvas(image.width, image.height);
+    updateReferenceImageBounds();
     drawPaper();
     setStatus(`Loaded image: ${file.name}. You can trace it or create an outline.`);
   };
   image.src = URL.createObjectURL(file);
+});
+
+imageScaleInput.addEventListener("input", () => {
+  if (referenceImage) {
+    updateReferenceImageBounds();
+    drawPaper();
+  }
 });
 
 imageOpacityInput.addEventListener("input", () => {
@@ -822,6 +933,7 @@ imageOpacityInput.addEventListener("input", () => {
 clearImageButton.addEventListener("click", () => {
   referenceImage = null;
   referenceImageBounds = null;
+  baseReferenceImageBounds = null;
   imageInput.value = "";
   drawPaper();
   setStatus("Reference image cleared.");

@@ -27,7 +27,7 @@ body {
   display: grid;
   gap: 24px;
   grid-template-columns: minmax(280px, 360px) minmax(320px, 1fr);
-  min-height: 100vh;
+  height: 100vh;
   padding: 24px;
 }
 
@@ -37,6 +37,7 @@ body {
   border-radius: 20px;
   padding: 24px;
   box-shadow: 0 24px 50px var(--shadow);
+  overflow-y: auto;
 }
 
 .brand {
@@ -152,6 +153,47 @@ input {
   justify-content: center;
   overflow: auto;
   padding: 32px;
+  min-height: 0;
+}
+
+.modal-overlay {
+  align-items: center;
+  background: rgba(16, 35, 63, 0.45);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  padding: 24px;
+  position: fixed;
+  z-index: 20;
+}
+
+.modal-overlay.is-hidden {
+  display: none;
+}
+
+.modal-card {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: 0 24px 60px rgba(16, 35, 63, 0.22);
+  max-width: 460px;
+  padding: 24px;
+  width: 100%;
+}
+
+.modal-card h2 {
+  margin: 0 0 12px;
+}
+
+.modal-card p {
+  line-height: 1.5;
+  margin: 0 0 12px;
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
 }
 
 #paperCanvas {
@@ -172,6 +214,7 @@ input {
 @media (max-width: 900px) {
   .layout {
     grid-template-columns: 1fr;
+    height: auto;
   }
 
   #paperCanvas {

@@ -54,12 +54,16 @@
           <input id="imageInput" type="file" accept="image/*">
         </label>
         <label>
+          Image Scale
+          <input id="imageScaleInput" type="range" min="40" max="180" value="100" step="5">
+        </label>
+        <label>
           Image Opacity
           <input id="imageOpacityInput" type="range" min="0" max="100" value="35" step="5">
         </label>
         <label>
-          Outline Threshold
-          <input id="outlineThresholdInput" type="range" min="5" max="80" value="22" step="1">
+          Darkness Threshold
+          <input id="outlineThresholdInput" type="range" min="40" max="220" value="150" step="5">
         </label>
         <button id="clearImageButton">Clear Image</button>
         <button id="outlineImageButton">Create Outline From Image</button>
@@ -92,6 +96,17 @@
       <canvas id="paperCanvas" width="816" height="1056" aria-label="Drawing canvas"></canvas>
     </section>
   </main>
+
+  <div id="calibrationModal" class="modal-overlay is-hidden" aria-hidden="true">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="calibrationTitle">
+      <h2 id="calibrationTitle">Calibration Check</h2>
+      <p>Is the system calibrated?</p>
+      <p>Move the machine to the upper-left corner so it is at <strong>(0,0)</strong>, then press Done.</p>
+      <div class="modal-actions">
+        <button id="calibrationDoneButton">Done</button>
+      </div>
+    </div>
+  </div>
 
   <script type="module" src="/draw.js"></script>
 </body>

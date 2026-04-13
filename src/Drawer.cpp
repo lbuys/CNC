@@ -31,6 +31,27 @@ void handleCommand(char* command) {
     return;
   }
 
+  if (strcmp(command, "HOMEZERO") == 0) {
+    setHomeToCurrentPosition();
+    sendStatus("HOME_ZERO_OK");
+    return;
+  }
+
+  if (strncmp(command, "SETPOS ", 7) == 0) {
+    char* xToken = strtok(command + 7, " ");
+    char* yToken = strtok(nullptr, " ");
+
+    if (xToken == nullptr || yToken == nullptr) {
+      sendStatus("ERR BAD_SETPOS");
+      return;
+    }
+
+    setCurrentPosition(static_cast<float>(atof(xToken)),
+                       static_cast<float>(atof(yToken)));
+    sendStatus("SET_POS_OK");
+    return;
+  }
+
   if (strcmp(command, "PENUP") == 0) {
     penUp();
     sendStatus("PEN_UP_OK");
@@ -74,6 +95,7 @@ void handleCommand(char* command) {
 void initializeDrawer() {
   serialLength = 0;
   penUp();
+  disableMotors();
   sendStatus("DRAWER_READY");
 }
 
