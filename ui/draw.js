@@ -1,961 +1,431 @@
-const canvas = document.getElementById("paperCanvas");
-const context = canvas.getContext("2d");
+const canvas = document.getElementById("previewCanvas");
+const ctx = canvas.getContext("2d");
+const input = document.getElementById("gcodeInput");
 const statusEl = document.getElementById("status");
-const connectButton = document.getElementById("connectButton");
-const undoButton = document.getElementById("undoButton");
-const clearButton = document.getElementById("clearButton");
-const sendButton = document.getElementById("sendButton");
-const zoomResetButton = document.getElementById("zoomResetButton");
-const paperWidthInput = document.getElementById("paperWidthInput");
-const paperHeightInput = document.getElementById("paperHeightInput");
-const pointSpacingInput = document.getElementById("pointSpacingInput");
-const textInput = document.getElementById("textInput");
-const textSizeInput = document.getElementById("textSizeInput");
-const imageInput = document.getElementById("imageInput");
-const imageScaleInput = document.getElementById("imageScaleInput");
-const imageOpacityInput = document.getElementById("imageOpacityInput");
-const outlineThresholdInput = document.getElementById("outlineThresholdInput");
-const clearImageButton = document.getElementById("clearImageButton");
-const outlineImageButton = document.getElementById("outlineImageButton");
-const calibrationModal = document.getElementById("calibrationModal");
-const calibrationDoneButton = document.getElementById("calibrationDoneButton");
-const toolButtons = [...document.querySelectorAll(".tool-button")];
-
-const strokes = [];
-let currentStroke = null;
-let currentTool = "freehand";
-let pointerStart = null;
+const summaryEl = document.getElementById("previewSummary");
+const warningEl = document.getElementById("previewWarning");
+const connectionLabel = document.getElementById("connectionLabel");
+const connectionDot = document.getElementById("connectionDot");
 let port = null;
 let writer = null;
-let previewTextOrigin = null;
-let previewTextStrokes = [];
-let zoomScale = 1;
-let referenceImage = null;
-let referenceImageBounds = null;
-let baseReferenceImageBounds = null;
-let calibrationConfirmed = false;
-let pendingSendAfterCalibration = false;
-const WORK_AREA_MM = 100;
-const BUBBLE_FONT = {
-  "A": ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
-  "B": ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],
-  "C": ["01111", "10000", "10000", "10000", "10000", "10000", "01111"],
-  "D": ["11110", "10001", "10001", "10001", "10001", "10001", "11110"],
-  "E": ["11111", "10000", "10000", "11110", "10000", "10000", "11111"],
-  "F": ["11111", "10000", "10000", "11110", "10000", "10000", "10000"],
-  "G": ["01111", "10000", "10000", "10111", "10001", "10001", "01110"],
-  "H": ["10001", "10001", "10001", "11111", "10001", "10001", "10001"],
-  "I": ["11111", "00100", "00100", "00100", "00100", "00100", "11111"],
-  "J": ["00111", "00010", "00010", "00010", "10010", "10010", "01100"],
-  "K": ["10001", "10010", "10100", "11000", "10100", "10010", "10001"],
-  "L": ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
-  "M": ["10001", "11011", "10101", "10101", "10001", "10001", "10001"],
-  "N": ["10001", "11001", "10101", "10011", "10001", "10001", "10001"],
-  "O": ["01110", "10001", "10001", "10001", "10001", "10001", "01110"],
-  "P": ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
-  "Q": ["01110", "10001", "10001", "10001", "10101", "10010", "01101"],
-  "R": ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
-  "S": ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
-  "T": ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
-  "U": ["10001", "10001", "10001", "10001", "10001", "10001", "01110"],
-  "V": ["10001", "10001", "10001", "10001", "10001", "01010", "00100"],
-  "W": ["10001", "10001", "10001", "10101", "10101", "10101", "01010"],
-  "X": ["10001", "10001", "01010", "00100", "01010", "10001", "10001"],
-  "Y": ["10001", "10001", "01010", "00100", "00100", "00100", "00100"],
-  "Z": ["11111", "00001", "00010", "00100", "01000", "10000", "11111"],
-  "0": ["01110", "10001", "10011", "10101", "11001", "10001", "01110"],
-  "1": ["00100", "01100", "00100", "00100", "00100", "00100", "01110"],
-  "2": ["01110", "10001", "00001", "00010", "00100", "01000", "11111"],
-  "3": ["11110", "00001", "00001", "01110", "00001", "00001", "11110"],
-  "4": ["00010", "00110", "01010", "10010", "11111", "00010", "00010"],
-  "5": ["11111", "10000", "10000", "11110", "00001", "00001", "11110"],
-  "6": ["01110", "10000", "10000", "11110", "10001", "10001", "01110"],
-  "7": ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
-  "8": ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
-  "9": ["01110", "10001", "10001", "01111", "00001", "00001", "01110"],
-  "!": ["00100", "00100", "00100", "00100", "00100", "00000", "00100"],
-  "?": ["01110", "10001", "00001", "00010", "00100", "00000", "00100"],
-  ".": ["00000", "00000", "00000", "00000", "00000", "00110", "00110"],
-  " ": ["00000", "00000", "00000", "00000", "00000", "00000", "00000"],
-};
+let reader = null;
+let pendingReply = null;
+let serialQueue = Promise.resolve();
+let activeView = "program";
+let activeScreenId = "programRunScreen";
+let viewBounds;
+let zoomDrag = null;
+const AREA_MM = 300;
+const MM_PER_INCH = 25.4;
+const AREA_IN = AREA_MM / MM_PER_INCH;
+viewBounds = { minX: 0, maxX: AREA_MM, minY: 0, maxY: AREA_MM };
 
-function setStatus(message) {
-  statusEl.textContent = message;
+function setStatus(message) { statusEl.textContent = message; }
+
+function queueSerial(task) {
+  const result = serialQueue.then(task);
+  serialQueue = result.catch(() => {});
+  return result;
 }
 
-function applyZoom() {
-  canvas.style.transform = `scale(${zoomScale})`;
+function showView(view) {
+  activeView = view;
+  const jog = view === "jog";
+  document.getElementById("programPanel").classList.toggle("is-hidden", jog);
+  document.getElementById("jogPanel").classList.toggle("is-hidden", !jog);
+  document.getElementById("programTab").classList.toggle("active", !jog);
+  document.getElementById("jogTab").classList.toggle("active", jog);
+  document.getElementById("programTab").setAttribute("aria-selected", String(!jog));
+  document.getElementById("jogTab").setAttribute("aria-selected", String(jog));
+  document.getElementById(jog ? "jogPanel" : "programPanel").focus({ preventScroll: true });
 }
 
-function adjustZoom(deltaY) {
-  const zoomStep = deltaY < 0 ? 1.1 : 0.9;
-  zoomScale = Math.min(4, Math.max(0.35, zoomScale * zoomStep));
-  applyZoom();
-  setStatus(`Zoom: ${Math.round(zoomScale * 100)}%`);
-}
-
-function clearTextPreview() {
-  previewTextOrigin = null;
-  previewTextStrokes = [];
-}
-
-function undoLastStroke() {
-  if (strokes.length === 0) {
-    setStatus("There is nothing to undo.");
-    return;
+function updateCoordinates(line) {
+  const values = {};
+  for (const axis of ["X", "Y", "Z"]) {
+    const found = line.match(new RegExp(`${axis}:\\s*(-?\\d+(?:\\.\\d+)?)`, "i"));
+    if (found) values[axis] = Number(found[1]);
   }
-
-  strokes.pop();
-  currentStroke = null;
-  clearTextPreview();
-  drawPaper();
-  setStatus("Removed the last stroke.");
+  for (const axis of Object.keys(values)) {
+    document.querySelectorAll(`[data-coordinate="${axis}"]`).forEach((node) => { node.textContent = (values[axis] / MM_PER_INCH).toFixed(3); });
+  }
+  if (Object.keys(values).length === 3) document.getElementById("diagPosition").textContent = `X ${ (values.X / MM_PER_INCH).toFixed(3)}  Y ${(values.Y / MM_PER_INCH).toFixed(3)}  Z ${(values.Z / MM_PER_INCH).toFixed(3)} in`;
 }
 
-function getGroupedPaths(item) {
-  if (item.length === 0) {
-    return [];
-  }
-
-  if (Array.isArray(item[0])) {
-    return item;
-  }
-
-  return [item];
-}
-
-function drawPaper() {
-  context.clearRect(0, 0, canvas.width, canvas.height);
-
-  if (referenceImage && referenceImageBounds) {
-    context.save();
-    context.globalAlpha = (Number.parseFloat(imageOpacityInput.value) || 35) / 100;
-    context.drawImage(
-      referenceImage,
-      referenceImageBounds.x,
-      referenceImageBounds.y,
-      referenceImageBounds.width,
-      referenceImageBounds.height
-    );
-    context.restore();
-  }
-
-  const workArea = getWorkAreaBounds();
-  context.save();
-  context.fillStyle = "rgba(16, 35, 63, 0.05)";
-  context.fillRect(workArea.width, 0, canvas.width - workArea.width, canvas.height);
-  context.fillRect(0, workArea.height, workArea.width, canvas.height - workArea.height);
-  context.strokeStyle = "rgba(24, 58, 107, 0.95)";
-  context.lineWidth = 4;
-  context.setLineDash([14, 10]);
-  context.strokeRect(workArea.x, workArea.y, workArea.width, workArea.height);
-  context.fillStyle = "rgba(16, 35, 63, 0.82)";
-  context.font = "bold 20px Georgia";
-  context.fillText("10 cm x 10 cm work area", workArea.x + 14, workArea.y + 28);
-  context.restore();
-
-  context.lineCap = "round";
-  context.lineJoin = "round";
-  context.lineWidth = 3;
-  context.strokeStyle = "#1f2a33";
-
-  for (const item of strokes) {
-    const paths = getGroupedPaths(item);
-    for (const stroke of paths) {
-      if (stroke.length < 2) {
-        continue;
-      }
-
-      context.beginPath();
-      context.moveTo(stroke[0].x, stroke[0].y);
-      for (let i = 1; i < stroke.length; i += 1) {
-        context.lineTo(stroke[i].x, stroke[i].y);
-      }
-      context.stroke();
-    }
-  }
-
-  if (currentTool === "text" && previewTextStrokes.length > 0) {
-    context.save();
-    context.strokeStyle = "rgba(196, 201, 209, 0.95)";
-    context.setLineDash([10, 8]);
-
-    for (const stroke of previewTextStrokes) {
-      if (stroke.length < 2) {
-        continue;
-      }
-
-      context.beginPath();
-      context.moveTo(stroke[0].x, stroke[0].y);
-      for (let i = 1; i < stroke.length; i += 1) {
-        context.lineTo(stroke[i].x, stroke[i].y);
-      }
-      context.stroke();
-    }
-
-    context.restore();
-  }
-}
-
-function setActiveTool(tool) {
-  currentTool = tool;
-  toolButtons.forEach((button) => {
-    button.classList.toggle("is-active", button.dataset.tool === tool);
+function updateTuning(line) {
+  const found = line.match(/TUNE X=([\d.]+) Y=([\d.]+) Z=([\d.]+)/i);
+  if (!found) return;
+  ["X", "Y", "Z"].forEach((axis, index) => {
+    const stepsPerInch = Number(found[index + 1]);
+    document.querySelectorAll(`[data-tune="${axis}"]`).forEach((node) => { node.textContent = stepsPerInch.toFixed(2); });
   });
-
-  if (tool === "delete") {
-    setStatus("Delete Stroke is active. Click near a stroke to remove it.");
-  } else if (tool === "text") {
-    setStatus("Bubble Text is active. Move to preview, click to place, or press Esc to exit text mode.");
-  }
-
-  if (tool !== "text") {
-    clearTextPreview();
-    drawPaper();
-  }
 }
 
-function canvasPoint(event) {
+function switchScreen(screenId) {
+  const toolpath = screenId === "toolpathScreen";
+  const actualScreen = toolpath ? "programRunScreen" : screenId;
+  activeScreenId = actualScreen;
+  document.querySelectorAll(".app-screen").forEach((screen) => screen.classList.toggle("active", screen.id === actualScreen));
+  document.getElementById("programRunScreen").classList.toggle("toolpath-mode", toolpath);
+  document.querySelectorAll(".mach-tab").forEach((tab) => tab.classList.toggle("active", tab.dataset.screen === screenId));
+  if (actualScreen === "mdiScreen") document.getElementById("mdiInput").focus();
+  if (toolpath) resizeCanvas();
+}
+
+function resizeCanvas() {
   const rect = canvas.getBoundingClientRect();
-  const scaleX = canvas.width / rect.width;
-  const scaleY = canvas.height / rect.height;
-  const point = {
-    x: (event.clientX - rect.left) * scaleX,
-    y: (event.clientY - rect.top) * scaleY,
-  };
-
-  return clampPointToWorkArea(point);
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = Math.max(1, Math.round(rect.width * ratio));
+  canvas.height = Math.max(1, Math.round(rect.height * ratio));
+  renderPreview();
 }
 
-function distance(a, b) {
-  const dx = a.x - b.x;
-  const dy = a.y - b.y;
-  return Math.sqrt((dx * dx) + (dy * dy));
+function getPlotRect() {
+  const ratio = window.devicePixelRatio || 1;
+  const width = canvas.width, height = canvas.height;
+  const pad = 34 * ratio;
+  const size = Math.max(1, Math.min(width - pad * 2, height - pad * 2));
+  return { left: (width - size) / 2, top: (height - size) / 2, size, ratio };
 }
 
-function buildLineStroke(start, end) {
-  return [start, end];
+function fitRange(center, span, min, max) {
+  span = Math.min(max - min, Math.max(0.1, span));
+  let low = center - span / 2;
+  if (low < min) low = min;
+  if (low + span > max) low = max - span;
+  return [low, low + span];
 }
 
-function buildRectangleStroke(start, end) {
-  return [
-    { x: start.x, y: start.y },
-    { x: end.x, y: start.y },
-    { x: end.x, y: end.y },
-    { x: start.x, y: end.y },
-    { x: start.x, y: start.y },
-  ];
-}
-
-function buildEllipseStroke(start, end) {
-  const centerX = (start.x + end.x) / 2;
-  const centerY = (start.y + end.y) / 2;
-  const radiusX = Math.abs(end.x - start.x) / 2;
-  const radiusY = Math.abs(end.y - start.y) / 2;
-  const points = [];
-  const segmentCount = 48;
-
-  for (let i = 0; i <= segmentCount; i += 1) {
-    const angle = (i / segmentCount) * Math.PI * 2;
-    points.push({
-      x: centerX + Math.cos(angle) * radiusX,
-      y: centerY + Math.sin(angle) * radiusY,
-    });
-  }
-
-  return points;
-}
-
-function buildStroke(tool, start, end) {
-  if (tool === "line") {
-    return buildLineStroke(start, end);
-  }
-
-  if (tool === "rectangle") {
-    return buildRectangleStroke(start, end);
-  }
-
-  if (tool === "ellipse") {
-    return buildEllipseStroke(start, end);
-  }
-
-  return [start, end];
-}
-
-function distanceToSegment(point, start, end) {
-  const segmentDx = end.x - start.x;
-  const segmentDy = end.y - start.y;
-  const lengthSquared = (segmentDx * segmentDx) + (segmentDy * segmentDy);
-
-  if (lengthSquared === 0) {
-    return distance(point, start);
-  }
-
-  let projection =
-    ((point.x - start.x) * segmentDx + (point.y - start.y) * segmentDy) / lengthSquared;
-  projection = Math.max(0, Math.min(1, projection));
-
-  const closestPoint = {
-    x: start.x + projection * segmentDx,
-    y: start.y + projection * segmentDy,
-  };
-
-  return distance(point, closestPoint);
-}
-
-function findNearestStrokeIndex(point) {
-  let bestIndex = -1;
-  let bestDistance = Number.POSITIVE_INFINITY;
-
-  for (let i = 0; i < strokes.length; i += 1) {
-    const paths = getGroupedPaths(strokes[i]);
-    for (const stroke of paths) {
-      for (let j = 1; j < stroke.length; j += 1) {
-        const segmentDistance = distanceToSegment(point, stroke[j - 1], stroke[j]);
-        if (segmentDistance < bestDistance) {
-          bestDistance = segmentDistance;
-          bestIndex = i;
+function parsePreview(source) {
+  let position = { x: 0, y: 0, z: 0 };
+  let absolute = true;
+  let motion = null;
+  let unitScale = MM_PER_INCH;
+  const segments = [];
+  let invalid = false;
+  for (const raw of source.split(/\r?\n/)) {
+    const line = raw.replace(/\([^)]*\)/g, "").split(";")[0].trim().toUpperCase();
+    if (!line) continue;
+    const g = line.match(/(?:^|\s)G\s*(-?\d+(?:\.\d+)?)/);
+    if (g) {
+      const code = Number(g[1]);
+      if (code === 90) { absolute = true; continue; }
+      else if (code === 91) { absolute = false; continue; }
+      else if (code === 20) { unitScale = MM_PER_INCH; continue; }
+      else if (code === 21) { unitScale = 1; continue; }
+      else if (code === 0 || code === 1) motion = code;
+      else if (code === 92) {
+        for (const axis of ["X", "Y", "Z"]) {
+          const found = line.match(new RegExp(`(?:^|\\s)${axis}\\s*(-?\\d+(?:\\.\\d+)?)`));
+          if (found) position[axis.toLowerCase()] = Number(found[1]) * unitScale;
         }
-      }
-    }
-  }
-
-  if (bestDistance > 20) {
-    return -1;
-  }
-
-  return bestIndex;
-}
-
-function pointKey(point) {
-  return `${point.x.toFixed(2)},${point.y.toFixed(2)}`;
-}
-
-function pointsEqual(a, b) {
-  return pointKey(a) === pointKey(b);
-}
-
-function chaikinSmooth(points, iterations) {
-  let result = points.slice();
-
-  for (let iteration = 0; iteration < iterations; iteration += 1) {
-    if (result.length < 3) {
-      break;
-    }
-
-    const smoothed = [];
-    for (let i = 0; i < result.length - 1; i += 1) {
-      const current = result[i];
-      const next = result[i + 1];
-      smoothed.push({
-        x: current.x * 0.75 + next.x * 0.25,
-        y: current.y * 0.75 + next.y * 0.25,
-      });
-      smoothed.push({
-        x: current.x * 0.25 + next.x * 0.75,
-        y: current.y * 0.25 + next.y * 0.75,
-      });
-    }
-
-    smoothed.push(smoothed[0]);
-    result = smoothed;
-  }
-
-  return result;
-}
-
-function traceBitmapLoops(pattern, origin, cellSize) {
-  const rows = pattern.length;
-  const columns = pattern[0].length;
-
-  function isFilled(row, column) {
-    if (row < 0 || row >= rows || column < 0 || column >= columns) {
-      return false;
-    }
-
-    return pattern[row][column] === "1";
-  }
-
-  return traceFilledGrid(rows, columns, isFilled, origin, cellSize, cellSize);
-}
-
-function createBubbleTextStrokes(text, origin, bubbleSize) {
-  const uppercaseText = text.toUpperCase();
-  const letterSpacing = bubbleSize * 0.8;
-  const strokesForText = [];
-  let cursorX = origin.x;
-
-  for (const character of uppercaseText) {
-    const pattern = BUBBLE_FONT[character] || BUBBLE_FONT["?"];
-    const rows = pattern.length;
-    const columns = pattern[0].length;
-    const loops = traceBitmapLoops(pattern, { x: cursorX, y: origin.y }, bubbleSize);
-    loops.forEach((loop) => {
-      strokesForText.push(chaikinSmooth(loop, 2));
-    });
-
-    cursorX += columns * bubbleSize + letterSpacing;
-  }
-
-  return strokesForText;
-}
-
-function updateTextPreview(point) {
-  const text = textInput.value.trim();
-  const bubbleSize = Math.max(8, Number.parseFloat(textSizeInput.value) || 18);
-
-  previewTextOrigin = point;
-
-  if (!text) {
-    clearTextPreview();
-    drawPaper();
-    return;
-  }
-
-  previewTextStrokes = createBubbleTextStrokes(text, point, bubbleSize);
-  drawPaper();
-}
-
-function resampleStroke(stroke, spacingPx) {
-  if (stroke.length < 2) {
-    return stroke.slice();
-  }
-
-  const result = [stroke[0]];
-  let lastPoint = stroke[0];
-
-  for (let i = 1; i < stroke.length; i += 1) {
-    const point = stroke[i];
-    if (distance(lastPoint, point) >= spacingPx) {
-      result.push(point);
-      lastPoint = point;
-    }
-  }
-
-  const lastStrokePoint = stroke[stroke.length - 1];
-  const lastResultPoint = result[result.length - 1];
-  if (lastResultPoint.x !== lastStrokePoint.x || lastResultPoint.y !== lastStrokePoint.y) {
-    result.push(lastStrokePoint);
-  }
-
-  return result;
-}
-
-function canvasToMachinePoint(point) {
-  const paperWidthMm = Number.parseFloat(paperWidthInput.value);
-  const paperHeightMm = Number.parseFloat(paperHeightInput.value);
-  const clampedPoint = clampPointToWorkArea(point);
-
-  return {
-    x: (clampedPoint.x / canvas.width) * paperWidthMm,
-    y: (clampedPoint.y / canvas.height) * paperHeightMm,
-  };
-}
-
-function getWorkAreaBounds() {
-  const paperWidthMm = Number.parseFloat(paperWidthInput.value) || 215.9;
-  const paperHeightMm = Number.parseFloat(paperHeightInput.value) || 279.4;
-
-  return {
-    x: 0,
-    y: 0,
-    width: (WORK_AREA_MM / paperWidthMm) * canvas.width,
-    height: (WORK_AREA_MM / paperHeightMm) * canvas.height,
-  };
-}
-
-function clampPointToWorkArea(point) {
-  const workArea = getWorkAreaBounds();
-  return {
-    x: Math.min(workArea.x + workArea.width, Math.max(workArea.x, point.x)),
-    y: Math.min(workArea.y + workArea.height, Math.max(workArea.y, point.y)),
-  };
-}
-
-function fitImageToCanvas(imageWidth, imageHeight) {
-  const widthScale = canvas.width / imageWidth;
-  const heightScale = canvas.height / imageHeight;
-  const scale = Math.min(widthScale, heightScale);
-  const drawWidth = imageWidth * scale;
-  const drawHeight = imageHeight * scale;
-
-  return {
-    x: (canvas.width - drawWidth) / 2,
-    y: (canvas.height - drawHeight) / 2,
-    width: drawWidth,
-    height: drawHeight,
-  };
-}
-
-function updateReferenceImageBounds() {
-  if (!referenceImage || !baseReferenceImageBounds) {
-    return;
-  }
-
-  const imageScale = (Number.parseFloat(imageScaleInput.value) || 100) / 100;
-  const scaledWidth = baseReferenceImageBounds.width * imageScale;
-  const scaledHeight = baseReferenceImageBounds.height * imageScale;
-
-  referenceImageBounds = {
-    x: (canvas.width - scaledWidth) / 2,
-    y: (canvas.height - scaledHeight) / 2,
-    width: scaledWidth,
-    height: scaledHeight,
-  };
-}
-
-function traceFilledGrid(rows, columns, isFilled, origin, cellWidth, cellHeight) {
-  const edges = [];
-
-  function addEdge(start, end) {
-    edges.push({ start, end });
-  }
-
-  for (let row = 0; row < rows; row += 1) {
-    for (let column = 0; column < columns; column += 1) {
-      if (!isFilled(row, column)) {
         continue;
       }
-
-      const x = origin.x + column * cellWidth;
-      const y = origin.y + row * cellHeight;
-      const topLeft = { x, y };
-      const topRight = { x: x + cellWidth, y };
-      const bottomRight = { x: x + cellWidth, y: y + cellHeight };
-      const bottomLeft = { x, y: y + cellHeight };
-
-      if (!isFilled(row - 1, column)) {
-        addEdge(topLeft, topRight);
-      }
-
-      if (!isFilled(row, column + 1)) {
-        addEdge(topRight, bottomRight);
-      }
-
-      if (!isFilled(row + 1, column)) {
-        addEdge(bottomRight, bottomLeft);
-      }
-
-      if (!isFilled(row, column - 1)) {
-        addEdge(bottomLeft, topLeft);
+    }
+    const next = { ...position };
+    for (const axis of ["X", "Y", "Z"]) {
+      const found = line.match(new RegExp(`(?:^|\\s)${axis}\\s*(-?\\d+(?:\\.\\d+)?)`));
+      if (found) {
+        const key = axis.toLowerCase();
+        const amount = Number(found[1]) * unitScale;
+        next[key] = absolute ? amount : position[key] + amount;
       }
     }
+    const moved = next.x !== position.x || next.y !== position.y || next.z !== position.z;
+    if (moved && ((g && (motion === 0 || motion === 1)) || (!g && motion !== null))) {
+      const outside = next.x < 0 || next.x > AREA_MM || next.y < 0 || next.y > AREA_MM || position.x < 0 || position.x > AREA_MM || position.y < 0 || position.y > AREA_MM;
+      if (outside) invalid = true;
+      segments.push({ from: { ...position }, to: next, rapid: motion === 0, outside });
+    }
+    position = next;
   }
-
-  const adjacency = new Map();
-  edges.forEach((edge, index) => {
-    const key = pointKey(edge.start);
-    const list = adjacency.get(key) || [];
-    list.push(index);
-    adjacency.set(key, list);
-  });
-
-  const visited = new Array(edges.length).fill(false);
-  const loops = [];
-
-  for (let edgeIndex = 0; edgeIndex < edges.length; edgeIndex += 1) {
-    if (visited[edgeIndex]) {
-      continue;
-    }
-
-    const loop = [];
-    let currentEdgeIndex = edgeIndex;
-
-    while (!visited[currentEdgeIndex]) {
-      const edge = edges[currentEdgeIndex];
-      visited[currentEdgeIndex] = true;
-      loop.push(edge.start);
-
-      const nextEdges = adjacency.get(pointKey(edge.end)) || [];
-      let nextEdgeIndex = -1;
-      for (const candidateIndex of nextEdges) {
-        if (!visited[candidateIndex]) {
-          nextEdgeIndex = candidateIndex;
-          break;
-        }
-      }
-
-      if (nextEdgeIndex === -1) {
-        loop.push(edge.end);
-        break;
-      }
-
-      currentEdgeIndex = nextEdgeIndex;
-    }
-
-    if (loop.length > 2) {
-      if (!pointsEqual(loop[0], loop[loop.length - 1])) {
-        loop.push(loop[0]);
-      }
-      loops.push(loop);
-    }
-  }
-
-  return loops;
+  return { segments, invalid };
 }
 
-function buildOutlinePathsFromImage() {
-  if (!referenceImage || !referenceImageBounds) {
-    setStatus("Upload an image first.");
-    return;
+function renderPreview() {
+  if (!ctx) return;
+  const width = canvas.width, height = canvas.height;
+  if (!width || !height) return;
+  const ratio = window.devicePixelRatio || 1;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = "#080d12";
+  ctx.fillRect(0, 0, width, height);
+  const { left, top, size } = getPlotRect();
+  const rangeX = viewBounds.maxX - viewBounds.minX;
+  const rangeY = viewBounds.maxY - viewBounds.minY;
+  const px = (x) => left + ((x - viewBounds.minX) / rangeX) * size;
+  const py = (y) => top + size - ((y - viewBounds.minY) / rangeY) * size;
+
+  ctx.fillStyle = "#101b24";
+  ctx.fillRect(left, top, size, size);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(left, top, size, size); ctx.clip();
+  ctx.strokeStyle = "#243642";
+  ctx.lineWidth = Math.max(1, ratio);
+  const gridStartX = Math.floor(viewBounds.minX / 25.4) * 25.4;
+  const gridStartY = Math.floor(viewBounds.minY / 25.4) * 25.4;
+  for (let mm = gridStartX; mm <= viewBounds.maxX; mm += 25.4) {
+    ctx.beginPath(); ctx.moveTo(px(mm), top); ctx.lineTo(px(mm), top + size); ctx.stroke();
   }
-
-  const offscreen = document.createElement("canvas");
-  const sampleWidth = 140;
-  const sampleHeight = Math.max(
-    20,
-    Math.round((referenceImageBounds.height / referenceImageBounds.width) * sampleWidth)
-  );
-  offscreen.width = sampleWidth;
-  offscreen.height = sampleHeight;
-
-  const offscreenContext = offscreen.getContext("2d", { willReadFrequently: true });
-  offscreenContext.drawImage(referenceImage, 0, 0, sampleWidth, sampleHeight);
-  const { data } = offscreenContext.getImageData(0, 0, sampleWidth, sampleHeight);
-  const threshold = Number.parseFloat(outlineThresholdInput.value) || 150;
-  const darkMap = [];
-
-  function intensityAt(x, y) {
-    const index = (y * sampleWidth + x) * 4;
-    return (data[index] * 0.299) + (data[index + 1] * 0.587) + (data[index + 2] * 0.114);
+  for (let mm = gridStartY; mm <= viewBounds.maxY; mm += 25.4) {
+    ctx.beginPath(); ctx.moveTo(left, py(mm)); ctx.lineTo(left + size, py(mm)); ctx.stroke();
   }
+  ctx.strokeStyle = "#91a5b3";
+  ctx.lineWidth = 2 * ratio;
+  ctx.strokeRect(px(0), py(AREA_MM), px(AREA_MM) - px(0), py(0) - py(AREA_MM));
+  ctx.restore();
+  ctx.fillStyle = "#b5c3cc";
+  ctx.font = `600 ${12 * ratio}px system-ui`;
+  ctx.textAlign = "center";
+  for (let inch = Math.ceil(viewBounds.minX / MM_PER_INCH); inch <= Math.floor(viewBounds.maxX / MM_PER_INCH); inch += 1) ctx.fillText(String(inch), px(inch * MM_PER_INCH), top + size + 22 * ratio);
+  ctx.textAlign = "right";
+  for (let inch = Math.ceil(viewBounds.minY / MM_PER_INCH); inch <= Math.floor(viewBounds.maxY / MM_PER_INCH); inch += 1) ctx.fillText(String(inch), left - 9 * ratio, py(inch * MM_PER_INCH) + 4 * ratio);
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#d2dde4";
+  ctx.font = `700 ${13 * ratio}px system-ui`;
+  ctx.fillText("X (in)", left + size - 42 * ratio, top + size + 43 * ratio);
+  ctx.save(); ctx.translate(left - 42 * ratio, top + 42 * ratio); ctx.rotate(-Math.PI / 2); ctx.fillText("Y (in)", 0, 0); ctx.restore();
 
-  for (let y = 0; y < sampleHeight; y += 1) {
-    const row = [];
-    for (let x = 0; x < sampleWidth; x += 1) {
-      row.push(intensityAt(x, y) < threshold);
-    }
-    darkMap.push(row);
+  const { segments, invalid } = parsePreview(input.value);
+  let rapidCount = 0, feedCount = 0;
+  ctx.save(); ctx.beginPath(); ctx.rect(left, top, size, size); ctx.clip();
+  for (const segment of segments) {
+    if (segment.rapid) rapidCount++; else feedCount++;
+    ctx.beginPath(); ctx.moveTo(px(segment.from.x), py(segment.from.y)); ctx.lineTo(px(segment.to.x), py(segment.to.y));
+    ctx.lineWidth = (segment.rapid ? 2 : 3) * ratio;
+    ctx.setLineDash(segment.rapid ? [6 * ratio, 5 * ratio] : []);
+    ctx.strokeStyle = segment.outside ? "#ff5252" : segment.rapid ? "#95a5b0" : segment.to.z < 0 ? "#ffc34d" : "#46a9ff";
+    ctx.stroke();
   }
-
-  const filteredPaths = traceFilledGrid(
-    sampleHeight,
-    sampleWidth,
-    (row, column) => {
-      if (row < 0 || row >= sampleHeight || column < 0 || column >= sampleWidth) {
-        return false;
-      }
-      return darkMap[row][column];
-    },
-    { x: referenceImageBounds.x, y: referenceImageBounds.y },
-    referenceImageBounds.width / sampleWidth,
-    referenceImageBounds.height / sampleHeight
-  )
-    .map((loop) => chaikinSmooth(loop, 3))
-    .map((loop) => resampleStroke(loop, 5))
-    .filter((path) => path.length > 12);
-
-  if (filteredPaths.length === 0) {
-    setStatus("No usable outline was found. Try lowering the darkness threshold.");
-    return;
+  ctx.restore();
+  ctx.setLineDash([]);
+  if (segments.length) {
+    const start = segments[0].from, end = segments[segments.length - 1].to;
+    ctx.fillStyle = "#51e083"; ctx.beginPath(); ctx.arc(px(start.x), py(start.y), 5 * ratio, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#d18bff"; ctx.beginPath(); ctx.arc(px(end.x), py(end.y), 5 * ratio, 0, Math.PI * 2); ctx.fill();
   }
-
-  strokes.push(filteredPaths);
-  drawPaper();
-  setStatus(`Created ${filteredPaths.length} outline paths from the image.`);
+  if (zoomDrag) {
+    const x = Math.min(zoomDrag.startX, zoomDrag.currentX) * ratio;
+    const y = Math.min(zoomDrag.startY, zoomDrag.currentY) * ratio;
+    const w = Math.abs(zoomDrag.currentX - zoomDrag.startX) * ratio;
+    const h = Math.abs(zoomDrag.currentY - zoomDrag.startY) * ratio;
+    ctx.fillStyle = "rgba(37, 99, 235, 0.16)"; ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = "#2563eb"; ctx.lineWidth = 2 * ratio; ctx.setLineDash([]); ctx.strokeRect(x, y, w, h);
+  }
+  summaryEl.textContent = segments.length ? `${segments.length} moves · ${feedCount} feed · ${rapidCount} rapid` : "No XY toolpath to preview";
+  warningEl.textContent = invalid ? "Some XY moves go outside the 11.81 x 11.81 in work area. Those moves will be rejected by the controller." : "";
+  warningEl.classList.toggle("is-hidden", !invalid);
 }
 
 async function sendLine(line) {
-  if (!writer) {
-    throw new Error("Not connected to serial.");
-  }
-
-  const encoded = new TextEncoder().encode(`${line}\n`);
-  await writer.write(encoded);
+  if (!writer || !reader) throw new Error("Connect to the Arduino first.");
+  const response = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { pendingReply = null; reject(new Error(`No response for ${line}`)); }, 120000);
+    pendingReply = (text) => { clearTimeout(timer); pendingReply = null; text.toLowerCase().startsWith("error") ? reject(new Error(text)) : resolve(text); };
+  });
+  await writer.write(new TextEncoder().encode(`${line}\n`));
+  await response;
 }
 
-async function markControllerHome() {
-  if (!writer) {
-    return;
+async function readResponses() {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (reader) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split(/\r?\n/); buffer = lines.pop();
+    for (const line of lines) {
+      if (!line) continue;
+      updateCoordinates(line);
+      updateTuning(line);
+      document.getElementById("diagReply").textContent = line;
+      if (pendingReply && (/^ok\b/i.test(line) || /^error\b/i.test(line) || /X:.*Y:.*Z:/i.test(line) || /^TUNE\b/i.test(line))) pendingReply(line);
+    }
   }
-
-  await sendLine("HOMEZERO");
 }
 
-async function connectSerial() {
-  if (!("serial" in navigator)) {
-    setStatus("This browser does not support Web Serial. Use Chrome or Edge.");
-    return;
-  }
-
+async function connect() {
+  if (!("serial" in navigator)) throw new Error("Web Serial needs Chrome or Edge on a secure page.");
   port = await navigator.serial.requestPort();
   await port.open({ baudRate: 9600 });
   writer = port.writable.getWriter();
-  setStatus("Connected to Arduino. Draw on the page, then click Confirm And Draw.");
+  reader = port.readable.getReader();
+  readResponses();
+  connectionLabel.textContent = "Connected";
+  document.getElementById("diagConnection").textContent = "Connected at 9600 baud";
+  connectionDot.classList.add("connected");
+  setStatus("Connected. Review the preview before running the program.");
+  await queueSerial(() => sendLine("M114"));
+  await queueSerial(() => sendLine("TUNE?"));
 }
 
-async function sendDrawing() {
-  if (!writer) {
-    setStatus("Connect to the Arduino first.");
-    return;
-  }
-
-  if (strokes.length === 0) {
-    setStatus("Draw something on the paper before sending.");
-    return;
-  }
-
-  const spacingPx = Math.max(2, Number.parseFloat(pointSpacingInput.value) || 8);
-  setStatus("Sending drawing...");
-
-  await sendLine("BEGIN");
-  await sendLine("PENUP");
-
-  for (const item of strokes) {
-    const paths = getGroupedPaths(item);
-    for (const stroke of paths) {
-      const sampledStroke = resampleStroke(stroke, spacingPx);
-      if (sampledStroke.length === 0) {
-        continue;
-      }
-
-      const firstPoint = canvasToMachinePoint(sampledStroke[0]);
-      await sendLine(`MOVE ${firstPoint.x.toFixed(2)} ${firstPoint.y.toFixed(2)}`);
-      await new Promise((resolve) => setTimeout(resolve, 120));
-      await sendLine("PENDOWN");
-      await new Promise((resolve) => setTimeout(resolve, 150));
-
-      for (let index = 1; index < sampledStroke.length; index += 1) {
-        const point = sampledStroke[index];
-        const machinePoint = canvasToMachinePoint(point);
-        await sendLine(`MOVE ${machinePoint.x.toFixed(2)} ${machinePoint.y.toFixed(2)}`);
-        await new Promise((resolve) => setTimeout(resolve, 80));
-      }
-
-      await sendLine("PENUP");
-      await new Promise((resolve) => setTimeout(resolve, 150));
+async function runProgram() {
+  const lines = input.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (!lines.length) throw new Error("Load or enter G-code first.");
+  if (parsePreview(input.value).invalid) throw new Error("This toolpath exceeds the configured 11.81 x 11.81 in X/Y travel.");
+  if (!window.confirm(`Run ${lines.length} lines of G-code? Keep clear of the machine while it moves.`)) return;
+  await queueSerial(async () => {
+    for (let index = 0; index < lines.length; index++) {
+      setStatus(`Running ${index + 1} of ${lines.length}: ${lines[index]}`);
+      await sendLine(lines[index]);
     }
-  }
-
-  await sendLine("END");
-  setStatus("Drawing sent. The machine should now be tracing the path.");
-}
-
-function openCalibrationModal() {
-  calibrationModal.classList.remove("is-hidden");
-  calibrationModal.setAttribute("aria-hidden", "false");
-}
-
-function closeCalibrationModal() {
-  calibrationModal.classList.add("is-hidden");
-  calibrationModal.setAttribute("aria-hidden", "true");
-}
-
-canvas.addEventListener("pointerdown", (event) => {
-  const point = canvasPoint(event);
-
-  if (currentTool === "delete") {
-    const strokeIndex = findNearestStrokeIndex(point);
-    if (strokeIndex >= 0) {
-      strokes.splice(strokeIndex, 1);
-      drawPaper();
-      setStatus("Deleted the nearest stroke.");
-    } else {
-      setStatus("No stroke was close enough to delete.");
-    }
-    return;
-  }
-
-  if (currentTool === "text") {
-    if (!previewTextOrigin || previewTextStrokes.length === 0) {
-      setStatus("Enter some text first, then click where you want to place it.");
-      return;
-    }
-
-    strokes.push(previewTextStrokes.map((stroke) => stroke.map((previewPoint) => ({
-      x: previewPoint.x,
-      y: previewPoint.y,
-    }))));
-    const placedText = textInput.value.trim().toUpperCase();
-    clearTextPreview();
-    drawPaper();
-    setStatus(`Placed bubble text: ${placedText}`);
-    return;
-  }
-
-  pointerStart = point;
-
-  if (currentTool === "freehand") {
-    currentStroke = [point];
-    strokes.push(currentStroke);
-  } else {
-    currentStroke = buildStroke(currentTool, point, point);
-    strokes.push(currentStroke);
-  }
-
-  drawPaper();
-});
-
-canvas.addEventListener("pointermove", (event) => {
-  const point = canvasPoint(event);
-
-  if (currentTool === "text") {
-    updateTextPreview(point);
-    return;
-  }
-
-  if (!currentStroke) {
-    return;
-  }
-
-  if (currentTool === "freehand") {
-    currentStroke.push(point);
-  } else {
-    const strokeIndex = strokes.indexOf(currentStroke);
-    currentStroke = buildStroke(currentTool, pointerStart, point);
-    strokes[strokeIndex] = currentStroke;
-  }
-
-  drawPaper();
-});
-
-function stopStroke() {
-  pointerStart = null;
-  currentStroke = null;
-}
-
-canvas.addEventListener("pointerup", stopStroke);
-canvas.addEventListener("pointerleave", stopStroke);
-canvas.addEventListener("wheel", (event) => {
-  event.preventDefault();
-  adjustZoom(event.deltaY);
-}, { passive: false });
-
-connectButton.addEventListener("click", async () => {
-  try {
-    await connectSerial();
-  } catch (error) {
-    setStatus(`Connection failed: ${error.message}`);
-  }
-});
-
-undoButton.addEventListener("click", () => {
-  undoLastStroke();
-});
-
-clearButton.addEventListener("click", () => {
-  strokes.length = 0;
-  currentStroke = null;
-  pointerStart = null;
-  clearTextPreview();
-  drawPaper();
-  setStatus("Canvas cleared.");
-});
-
-zoomResetButton.addEventListener("click", () => {
-  zoomScale = 1;
-  applyZoom();
-  setStatus("Zoom reset to 100%.");
-});
-
-sendButton.addEventListener("click", async () => {
-  if (!calibrationConfirmed) {
-    pendingSendAfterCalibration = true;
-    openCalibrationModal();
-    setStatus("Calibration check required before the first drawing.");
-    return;
-  }
-
-  try {
-    await sendDrawing();
-  } catch (error) {
-    setStatus(`Send failed: ${error.message}`);
-  }
-});
-
-calibrationDoneButton.addEventListener("click", async () => {
-  calibrationConfirmed = true;
-  closeCalibrationModal();
-  await markControllerHome();
-  setStatus("Calibration confirmed. The upper-left corner is set as (0,0).");
-
-  if (!pendingSendAfterCalibration) {
-    return;
-  }
-
-  pendingSendAfterCalibration = false;
-
-  try {
-    await sendDrawing();
-  } catch (error) {
-    setStatus(`Send failed: ${error.message}`);
-  }
-});
-
-toolButtons.forEach((button) => {
-  button.addEventListener("click", () => {
-    setActiveTool(button.dataset.tool);
+    await sendLine("M114");
   });
-});
+  setStatus("G-code finished.");
+}
 
-textInput.addEventListener("input", () => {
-  if (currentTool === "text" && previewTextOrigin) {
-    updateTextPreview(previewTextOrigin);
-  }
+document.getElementById("connectButton").addEventListener("click", async () => {
+  try { await connect(); } catch (error) { setStatus(`Connection failed: ${error.message}`); }
 });
-
-textSizeInput.addEventListener("input", () => {
-  if (currentTool === "text" && previewTextOrigin) {
-    updateTextPreview(previewTextOrigin);
-  }
+document.getElementById("runGcodeButton").addEventListener("click", async () => {
+  try { await runProgram(); } catch (error) { setStatus(`Program stopped: ${error.message}`); }
 });
-
-imageInput.addEventListener("change", (event) => {
+document.getElementById("gcodeFileInput").addEventListener("change", async (event) => {
   const [file] = event.target.files || [];
-  if (!file) {
-    return;
+  if (file) { input.value = await file.text(); renderPreview(); setStatus(`Loaded ${file.name}. Check the toolpath preview.`); }
+});
+input.addEventListener("input", renderPreview);
+document.getElementById("programTab").addEventListener("click", () => showView("program"));
+document.getElementById("jogTab").addEventListener("click", () => showView("jog"));
+document.querySelectorAll("[data-jog]").forEach((button) => button.addEventListener("click", async () => {
+  const axis = button.dataset.jog[0];
+  const step = Number(document.getElementById("jogDistanceInput").value) * (button.dataset.jog[1] === "+" ? 1 : -1);
+  try { await queueSerial(async () => { await sendLine("G20"); await sendLine("G91"); await sendLine(`G0 ${axis}${step}`); await sendLine("G90"); }); setStatus(`Jogged ${axis} ${step > 0 ? "+" : ""}${step} in.`); }
+  catch (error) { setStatus(`Jog failed: ${error.message}`); }
+}));
+document.querySelectorAll("[data-zero]").forEach((button) => button.addEventListener("click", async () => {
+  try { await queueSerial(() => sendLine(`ZERO${button.dataset.zero}`)); setStatus(`${button.dataset.zero} zero set at current position.`); }
+  catch (error) { setStatus(`Zero failed: ${error.message}`); }
+}));
+document.getElementById("zeroAllButton").addEventListener("click", async () => {
+  try { await queueSerial(() => sendLine("HOMEZERO")); setStatus("X, Y, and Z zeros set at the current position."); }
+  catch (error) { setStatus(`Zero failed: ${error.message}`); }
+});
+document.getElementById("refreshPositionButton").addEventListener("click", async () => {
+  try { await queueSerial(() => sendLine("M114")); setStatus("Machine coordinates updated."); }
+  catch (error) { setStatus(`Position refresh failed: ${error.message}`); }
+});
+
+document.querySelectorAll(".mach-tab").forEach((tab) => tab.addEventListener("click", () => switchScreen(tab.dataset.screen)));
+async function sendMdiCommand() {
+  const field = document.getElementById("mdiInput");
+  const command = field.value.trim();
+  if (!command) return;
+  try {
+    await queueSerial(() => sendLine(command));
+    document.getElementById("mdiStatus").textContent = `Sent: ${command}`;
+  } catch (error) {
+    document.getElementById("mdiStatus").textContent = `Command failed: ${error.message}`;
   }
-
-  const image = new Image();
-  image.onload = () => {
-    referenceImage = image;
-    baseReferenceImageBounds = fitImageToCanvas(image.width, image.height);
-    updateReferenceImageBounds();
-    drawPaper();
-    setStatus(`Loaded image: ${file.name}. You can trace it or create an outline.`);
-  };
-  image.src = URL.createObjectURL(file);
+}
+document.getElementById("mdiSendButton").addEventListener("click", sendMdiCommand);
+document.getElementById("mdiInput").addEventListener("keydown", (event) => { if (event.key === "Enter") sendMdiCommand(); });
+document.querySelectorAll("[data-mdi]").forEach((button) => button.addEventListener("click", async () => {
+  document.getElementById("mdiInput").value = button.dataset.mdi;
+  await sendMdiCommand();
+}));
+document.getElementById("offsetZeroAllButton").addEventListener("click", async () => {
+  try { await queueSerial(() => sendLine("HOMEZERO")); setStatus("X, Y, and Z work zeros set here."); }
+  catch (error) { setStatus(`Zero failed: ${error.message}`); }
+});
+document.getElementById("diagRefreshButton").addEventListener("click", async () => {
+  try { await queueSerial(() => sendLine("M114")); }
+  catch (error) { document.getElementById("diagReply").textContent = error.message; }
 });
 
-imageScaleInput.addEventListener("input", () => {
-  if (referenceImage) {
-    updateReferenceImageBounds();
-    drawPaper();
+document.querySelectorAll("[data-tune-test]").forEach((button) => button.addEventListener("click", async () => {
+  const axis = button.dataset.tuneTest;
+  const distance = Number(document.getElementById("calDistanceInput").value);
+  if (!Number.isFinite(distance) || distance <= 0) { setStatus("Enter a positive test distance in inches."); return; }
+  try {
+    await queueSerial(async () => {
+      await sendLine("G20"); await sendLine("G91"); await sendLine(`G0 ${axis}${distance}`); await sendLine("G90");
+    });
+    setStatus(`Moved ${axis} by ${distance.toFixed(3)} in. Measure actual travel, then save that axis calibration.`);
+  } catch (error) { setStatus(`Calibration move failed: ${error.message}`); }
+}));
+
+document.querySelectorAll("[data-tune-save]").forEach((button) => button.addEventListener("click", async () => {
+  const axis = button.dataset.tuneSave;
+  const current = Number(document.getElementById(`tune${axis}`).textContent);
+  const commanded = Number(document.getElementById("calDistanceInput").value);
+  const measured = Number(document.getElementById(`measured${axis}`).value);
+  if (!(current > 0) || !(commanded > 0) || !(measured > 0)) {
+    setStatus(`Enter a positive measured ${axis} travel and make sure tuning is loaded.`); return;
   }
-});
+  const corrected = current * commanded / measured;
+  try {
+    await queueSerial(() => sendLine(`TUNE ${axis} ${corrected.toFixed(2)}`));
+    setStatus(`${axis} tuning saved: ${corrected.toFixed(2)} steps/in. Value is stored in controller EEPROM.`);
+  } catch (error) { setStatus(`Could not save ${axis} tuning: ${error.message}`); }
+}));
 
-imageOpacityInput.addEventListener("input", () => {
-  if (referenceImage) {
-    drawPaper();
-  }
-});
-
-clearImageButton.addEventListener("click", () => {
-  referenceImage = null;
-  referenceImageBounds = null;
-  baseReferenceImageBounds = null;
-  imageInput.value = "";
-  drawPaper();
-  setStatus("Reference image cleared.");
-});
-
-outlineImageButton.addEventListener("click", () => {
-  buildOutlinePathsFromImage();
-});
+function jogByKeyboard(axis, sign) {
+  const button = document.querySelector(`[data-jog="${axis}${sign}"]`);
+  if (button) button.click();
+}
 
 document.addEventListener("keydown", (event) => {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+  if (event.altKey && !event.ctrlKey && !event.metaKey) {
+    const hotkeys = { "1": "programRunScreen", "2": "mdiScreen", "4": "toolpathScreen", "5": "offsetsScreen", "6": "settingsScreen", "7": "diagnosticsScreen" };
+    if (hotkeys[event.key]) { event.preventDefault(); switchScreen(hotkeys[event.key]); return; }
+  }
+  if (event.key === "Tab" && activeScreenId === "programRunScreen" && !document.getElementById("programRunScreen").classList.contains("toolpath-mode") && event.target.tagName !== "TEXTAREA") {
     event.preventDefault();
-    undoLastStroke();
+    showView(activeView === "jog" ? "program" : "jog");
     return;
   }
-
-  if (event.key === "Escape" && currentTool === "text") {
-    event.preventDefault();
-    setActiveTool("freehand");
-    setStatus("Exited Bubble Text mode.");
-  }
+  if (activeScreenId !== "programRunScreen" || activeView !== "jog" || event.ctrlKey || event.altKey || event.metaKey) return;
+  if (["INPUT", "TEXTAREA"].includes(event.target.tagName)) return;
+  const keys = { ArrowLeft: ["X", "-"], ArrowRight: ["X", "+"], ArrowUp: ["Y", "+"], ArrowDown: ["Y", "-"], PageUp: ["Z", "+"], PageDown: ["Z", "-"] };
+  const action = keys[event.key];
+  if (!action) return;
+  event.preventDefault();
+  if (!event.repeat) jogByKeyboard(...action);
 });
-
-drawPaper();
-applyZoom();
+window.addEventListener("resize", resizeCanvas);
+canvas.addEventListener("pointerdown", (event) => {
+  const { left, top, size, ratio } = getPlotRect();
+  const bounds = canvas.getBoundingClientRect();
+  const x = event.clientX - bounds.left, y = event.clientY - bounds.top;
+  if (x * ratio < left || x * ratio > left + size || y * ratio < top || y * ratio > top + size) return;
+  zoomDrag = { startX: x, startY: y, currentX: x, currentY: y };
+  canvas.setPointerCapture(event.pointerId);
+});
+canvas.addEventListener("pointermove", (event) => {
+  if (!zoomDrag) return;
+  const bounds = canvas.getBoundingClientRect();
+  zoomDrag.currentX = event.clientX - bounds.left;
+  zoomDrag.currentY = event.clientY - bounds.top;
+  renderPreview();
+});
+canvas.addEventListener("pointerup", (event) => {
+  if (!zoomDrag) return;
+  const drag = zoomDrag;
+  zoomDrag = null;
+  const { left, top, size, ratio } = getPlotRect();
+  const x1 = Math.max(left, Math.min(left + size, Math.min(drag.startX, drag.currentX) * ratio));
+  const x2 = Math.max(left, Math.min(left + size, Math.max(drag.startX, drag.currentX) * ratio));
+  const y1 = Math.max(top, Math.min(top + size, Math.min(drag.startY, drag.currentY) * ratio));
+  const y2 = Math.max(top, Math.min(top + size, Math.max(drag.startY, drag.currentY) * ratio));
+  if (x2 - x1 < 10 * ratio || y2 - y1 < 10 * ratio) { renderPreview(); return; }
+  const boxToX = (screenX) => viewBounds.minX + ((screenX - left) / size) * (viewBounds.maxX - viewBounds.minX);
+  const boxToY = (screenY) => viewBounds.maxY - ((screenY - top) / size) * (viewBounds.maxY - viewBounds.minY);
+  let minX = boxToX(x1), maxX = boxToX(x2), minY = boxToY(y2), maxY = boxToY(y1);
+  const centerX = (minX + maxX) / 2, centerY = (minY + maxY) / 2;
+  let span = Math.max(maxX - minX, maxY - minY);
+  [minX, maxX] = fitRange(centerX, span, 0, AREA_MM);
+  [minY, maxY] = fitRange(centerY, span, 0, AREA_MM);
+  viewBounds = { minX, maxX, minY, maxY };
+  renderPreview();
+  setStatus(`Zoomed to X ${ (minX / MM_PER_INCH).toFixed(2)}-${(maxX / MM_PER_INCH).toFixed(2)} in, Y ${(minY / MM_PER_INCH).toFixed(2)}-${(maxY / MM_PER_INCH).toFixed(2)} in.`);
+});
+canvas.addEventListener("pointercancel", () => { zoomDrag = null; renderPreview(); });
+document.getElementById("resetZoomButton").addEventListener("click", () => {
+  viewBounds = { minX: 0, maxX: AREA_MM, minY: 0, maxY: AREA_MM };
+  renderPreview();
+  setStatus("Preview reset to the full work area.");
+});
+resizeCanvas();

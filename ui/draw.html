@@ -3,111 +3,133 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CNC Drawer</title>
-  <link rel="stylesheet" href="/style.css">
+  <title>CNC Controller</title>
+  <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-  <main class="layout">
-    <section class="panel">
-      <div class="brand">
-        <img
-          class="brand-logo"
-          src="https://www.unitychristian.org/wp-content/uploads/2021/09/Unity-Silver-UC-Logo.png"
-          alt="Unity Christian logo">
-        <div>
-          <h1>CNC Drawer</h1>
-          <p class="brand-tag">Sketch, place text, and send clean paths to the machine.</p>
-        </div>
+  <header class="topbar">
+    <div><p class="eyebrow">3 AXIS MACHINE CONTROL</p><h1>CNC Controller <small>Mach3 style</small></h1></div>
+    <div class="connection"><span id="connectionDot"></span><span id="connectionLabel">Not connected</span><button id="connectButton">Connect Arduino</button></div>
+  </header>
+  <nav class="mach-tabs" role="tablist" aria-label="Machine screens">
+    <button class="mach-tab active" data-screen="programRunScreen">Program Run <kbd>Alt+1</kbd></button>
+    <button class="mach-tab" data-screen="mdiScreen">MDI <kbd>Alt+2</kbd></button>
+    <button class="mach-tab" data-screen="toolpathScreen">Tool Path <kbd>Alt+4</kbd></button>
+    <button class="mach-tab" data-screen="offsetsScreen">Offsets <kbd>Alt+5</kbd></button>
+    <button class="mach-tab" data-screen="settingsScreen">Settings <kbd>Alt+6</kbd></button>
+    <button class="mach-tab" data-screen="diagnosticsScreen">Diagnostics <kbd>Alt+7</kbd></button>
+  </nav>
+  <main id="programRunScreen" class="layout app-screen active">
+    <section class="preview-card">
+      <div class="section-heading"><div><p class="eyebrow">TOOLPATH</p><h2>11.81 x 11.81 in work area</h2></div><span class="zoom-hint">Drag a box to zoom</span><span id="previewSummary">No G-code loaded</span><button id="resetZoomButton" class="secondary">Reset zoom</button></div>
+      <div class="preview-stage"><canvas id="previewCanvas" aria-label="G-code toolpath preview for an 11.81 by 11.81 inch work area"></canvas></div>
+      <div class="legend"><span><i class="rapid"></i>Rapid move (G0)</span><span><i class="cut"></i>Feed move (G1)</span><span><i class="outside"></i>Outside work area</span></div>
+      <div class="coordinates" aria-label="Current machine coordinates">
+        <div><span>X</span><strong id="coordX" data-coordinate="X">--.---</strong><small>in</small></div>
+        <div><span>Y</span><strong id="coordY" data-coordinate="Y">--.---</strong><small>in</small></div>
+        <div><span>Z</span><strong id="coordZ" data-coordinate="Z">--.---</strong><small>in</small></div>
+        <button id="refreshPositionButton" class="secondary">Refresh position</button>
       </div>
-      <p class="subhead">Sketch on letter-size paper, then send the path to the CNC drawer.</p>
-
-      <div class="controls">
-        <button id="connectButton">Connect Arduino</button>
-        <button id="undoButton">Undo Last</button>
-        <button id="clearButton">Clear</button>
-        <button id="sendButton">Confirm And Draw</button>
-      </div>
-
-      <div class="tool-grid" role="toolbar" aria-label="Drawing tools">
-        <button class="tool-button is-active" data-tool="freehand">Freehand</button>
-        <button class="tool-button" data-tool="line">Line</button>
-        <button class="tool-button" data-tool="rectangle">Rectangle</button>
-        <button class="tool-button" data-tool="ellipse">Ellipse</button>
-        <button class="tool-button" data-tool="text">Bubble Text</button>
-        <button class="tool-button" data-tool="delete">Delete Stroke</button>
-      </div>
-
-      <div class="controls">
-        <label>
-          Text To Add
-          <input id="textInput" type="text" maxlength="32" value="HELLO">
-        </label>
-        <label>
-          Bubble Size (px)
-          <input id="textSizeInput" type="number" min="8" value="18" step="1">
-        </label>
-      </div>
-
-      <div class="controls">
-        <label>
-          Reference Image
-          <input id="imageInput" type="file" accept="image/*">
-        </label>
-        <label>
-          Image Scale
-          <input id="imageScaleInput" type="range" min="40" max="180" value="100" step="5">
-        </label>
-        <label>
-          Image Opacity
-          <input id="imageOpacityInput" type="range" min="0" max="100" value="35" step="5">
-        </label>
-        <label>
-          Darkness Threshold
-          <input id="outlineThresholdInput" type="range" min="40" max="220" value="150" step="5">
-        </label>
-        <button id="clearImageButton">Clear Image</button>
-        <button id="outlineImageButton">Create Outline From Image</button>
-      </div>
-
-      <div class="controls">
-        <label>
-          Paper Width (mm)
-          <input id="paperWidthInput" type="number" min="50" value="215.9" step="0.1">
-        </label>
-        <label>
-          Paper Height (mm)
-          <input id="paperHeightInput" type="number" min="50" value="279.4" step="0.1">
-        </label>
-        <label>
-          Point Spacing (px)
-          <input id="pointSpacingInput" type="number" min="2" value="8" step="1">
-        </label>
-      </div>
-
-      <div class="controls">
-        <button id="zoomResetButton">Reset Zoom</button>
-      </div>
-
-      <p id="status" class="status">Open this page in Chrome or Edge, click Connect Arduino, then draw.</p>
-      <p class="hint">Freehand supports curves. Bubble Text places machine-drawable rounded letters where you click. You can also upload an image to trace or auto-generate a simple outline from it. Use the mouse wheel or two-finger trackpad gesture to zoom the paper.</p>
+      <p id="previewWarning" class="warning is-hidden"></p>
+      <p id="status" class="status">Connect the controller, then load or enter a G-code program.</p>
     </section>
-
-    <section class="paper-wrap">
-      <canvas id="paperCanvas" width="816" height="1056" aria-label="Drawing canvas"></canvas>
+    <aside class="side-column card">
+      <div class="view-tabs" role="tablist" aria-label="Controller tools">
+        <button id="programTab" class="view-tab active" role="tab" aria-selected="true">Program</button>
+        <button id="jogTab" class="view-tab" role="tab" aria-selected="false">Jog <kbd>Tab</kbd></button>
+      </div>
+      <section id="programPanel" class="program-card" role="tabpanel" tabindex="-1">
+        <div class="section-heading"><div><p class="eyebrow">PROGRAM</p><h2>G-code</h2></div></div>
+        <label class="file-picker">Choose G-code file<input id="gcodeFileInput" type="file" accept=".gcode,.nc,.ngc,.tap,.txt"></label>
+        <label for="gcodeInput">Edit or paste program</label>
+<textarea id="gcodeInput" rows="12" spellcheck="false">G20
+G90
+G0 Z0.2
+G0 X0.4 Y0.4
+G1 Z-0.04 F4
+G1 X4 Y0.4 F12
+G1 X4 Y4
+G1 X0.4 Y4
+G1 X0.4 Y0.4
+G0 Z0.2</textarea>
+        <p class="hint">Enter coordinates in inches with G20. G21 switches a program to millimeters. G0/G1, G90/G91, G92, M3/M5 are supported; feed rate is fixed.</p>
+        <button id="runGcodeButton" class="primary run-button">Run G-code</button>
+      </section>
+      <section id="jogPanel" class="jog-card is-hidden" role="tabpanel" tabindex="-1">
+        <div class="section-heading"><div><p class="eyebrow">MACHINE CONTROL</p><h2>Jog &amp; zero</h2></div></div>
+        <label class="jog-size">Jog step (in)<select id="jogDistanceInput"><option value="0.01">0.01</option><option value="0.1" selected>0.1</option><option value="0.25">0.25</option><option value="1">1</option></select></label>
+        <div class="jog-axis"><b>X</b><button data-jog="X-" aria-label="Jog X minus">−</button><button data-jog="X+" aria-label="Jog X plus">+</button><button data-zero="X">Zero X</button></div>
+        <div class="jog-axis"><b>Y</b><button data-jog="Y-" aria-label="Jog Y minus">−</button><button data-jog="Y+" aria-label="Jog Y plus">+</button><button data-zero="Y">Zero Y</button></div>
+        <div class="jog-axis"><b>Z</b><button data-jog="Z-" aria-label="Jog Z minus">−</button><button data-jog="Z+" aria-label="Jog Z plus">+</button><button data-zero="Z">Zero Z</button></div>
+        <button id="zeroAllButton" class="secondary">Set XYZ zero here</button>
+        <div class="arrow-pad" aria-label="Arrow key jog controls">
+          <span></span><button data-jog="Y+" aria-label="Jog Y plus">Up</button><span></span>
+          <button data-jog="X-" aria-label="Jog X minus">Left</button><span class="pad-center">XY</span><button data-jog="X+" aria-label="Jog X plus">Right</button>
+          <span></span><button data-jog="Y-" aria-label="Jog Y minus">Down</button><span></span>
+        </div>
+        <div class="z-keys"><button data-jog="Z+">Z up <kbd>PgUp</kbd></button><button data-jog="Z-">Z down <kbd>PgDn</kbd></button></div>
+        <p class="keyboard-hint">Arrow keys jog X/Y. Page Up and Page Down jog Z. Choose a jog step above.</p>
+        <p class="hint">X/Y limits are 0-11.81 in. Z allows +/-3.94 in from zero. No limit switches or automatic homing are configured.</p>
+      </section>
+    </aside>
+  </main>
+  <main id="mdiScreen" class="app-screen auxiliary-screen">
+    <section class="mach-panel mdi-panel">
+      <h2>Manual Data Input</h2>
+      <p>Enter one supported G-code command and send it to the controller.</p>
+      <div class="mdi-entry"><input id="mdiInput" type="text" placeholder="G0 X1.0 Y1.0" autocomplete="off"><button id="mdiSendButton" class="mach-green">Send</button></div>
+      <div class="mdi-shortcuts"><button data-mdi="G20">Inches (G20)</button><button data-mdi="G90">Absolute (G90)</button><button data-mdi="M114">Refresh DRO (M114)</button><button data-mdi="M5">Tool off (M5)</button></div>
+      <p id="mdiStatus" class="status">MDI commands run immediately. Confirm clearance before moving.</p>
     </section>
   </main>
-
-  <div id="calibrationModal" class="modal-overlay is-hidden" aria-hidden="true">
-    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="calibrationTitle">
-      <h2 id="calibrationTitle">Calibration Check</h2>
-      <p>Is the system calibrated?</p>
-      <p>Move the machine to the upper-left corner so it is at <strong>(0,0)</strong>, then press Done.</p>
-      <div class="modal-actions">
-        <button id="calibrationDoneButton">Done</button>
+  <main id="offsetsScreen" class="app-screen auxiliary-screen">
+    <section class="mach-panel">
+      <h2>Work Position DRO</h2>
+      <p>Set an axis zero at the tool's current position.</p>
+      <div class="offset-dros">
+        <div><strong>X</strong><output data-coordinate="X">--.---</output><button data-zero="X">Zero X</button></div>
+        <div><strong>Y</strong><output data-coordinate="Y">--.---</output><button data-zero="Y">Zero Y</button></div>
+        <div><strong>Z</strong><output data-coordinate="Z">--.---</output><button data-zero="Z">Zero Z</button></div>
       </div>
-    </div>
-  </div>
-
-  <script type="module" src="/draw.js"></script>
+      <button id="offsetZeroAllButton" class="mach-green">Set XYZ zero here</button>
+      <p class="hint">This controller stores the current work zero in firmware memory. It does not have Mach3's G54-G59 offset table or tool-length offsets.</p>
+    </section>
+  </main>
+  <main id="settingsScreen" class="app-screen auxiliary-screen">
+    <section class="mach-panel">
+      <h2>Machine Settings</h2>
+      <div class="settings-grid">
+        <div><span>Controller</span><b>Arduino Uno</b></div><div><span>Connection</span><b>USB serial, 9600 baud</b></div>
+        <div><span>Work area X/Y</span><b>11.81 x 11.81 in</b></div><div><span>Software travel Z</span><b>+/-3.94 in</b></div>
+        <div><span>X resolution</span><b><output data-tune="X">--</output> steps/in</b></div><div><span>Y resolution</span><b><output data-tune="Y">--</output> steps/in</b></div>
+        <div><span>Z resolution</span><b><output data-tune="Z">--</output> steps/in</b></div><div><span>Motor tuning storage</span><b>Arduino EEPROM</b></div>
+        <div><span>Supported motion</span><b>G0 / G1, 3 axes</b></div><div><span>Units</span><b>G20 inches / G21 mm</b></div>
+      </div>
+      <section class="tuning-card">
+        <h3>Calibrate motor travel</h3>
+        <p>Move a known distance, measure the real travel, enter it below, and save the corrected steps per inch.</p>
+        <label class="cal-distance">Test distance (in)<input id="calDistanceInput" type="number" min="0.01" max="11" step="0.01" value="1.00"></label>
+        <div class="tune-row tune-head"><span>Axis</span><span>Steps/in</span><span>Measured travel (in)</span><span>Test move</span><span>Save calibration</span></div>
+        <div class="tune-row"><b>X</b><output id="tuneX" data-tune="X">--</output><input id="measuredX" type="number" min="0.001" step="0.001" placeholder="e.g. 0.980"><button data-tune-test="X">Move X</button><button data-tune-save="X" class="mach-green">Save X</button></div>
+        <div class="tune-row"><b>Y</b><output id="tuneY" data-tune="Y">--</output><input id="measuredY" type="number" min="0.001" step="0.001" placeholder="e.g. 0.980"><button data-tune-test="Y">Move Y</button><button data-tune-save="Y" class="mach-green">Save Y</button></div>
+        <div class="tune-row"><b>Z</b><output id="tuneZ" data-tune="Z">--</output><input id="measuredZ" type="number" min="0.001" step="0.001" placeholder="e.g. 0.980"><button data-tune-test="Z">Move Z</button><button data-tune-save="Z" class="mach-green">Save Z</button></div>
+      </section>
+      <p class="hint">Formula: new steps/in = current steps/in x commanded distance / measured distance. Tuning values persist on the Arduino. Travel remains open-loop, so missed steps, backlash, and mechanical slip still affect accuracy. Pin assignments and travel values remain firmware settings; limit switches, spindle speed control, and hardware E-stop are not configured.</p>
+    </section>
+  </main>
+  <main id="diagnosticsScreen" class="app-screen auxiliary-screen">
+    <section class="mach-panel">
+      <h2>Diagnostics</h2>
+      <div class="diagnostic-grid">
+        <div><span>Serial link</span><strong id="diagConnection">Not connected</strong></div>
+        <div><span>Last controller reply</span><strong id="diagReply">Waiting</strong></div>
+        <div><span>Current position</span><strong id="diagPosition">Waiting</strong></div>
+        <div><span>Limit inputs</span><strong>Not configured</strong></div>
+      </div>
+      <button id="diagRefreshButton">Query position (M114)</button>
+      <p class="hint">Diagnostics reports the serial and position data available from this Arduino controller.</p>
+    </section>
+  </main>
+  <script type="module" src="./draw.js"></script>
 </body>
 </html>
